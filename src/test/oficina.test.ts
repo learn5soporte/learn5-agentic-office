@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEPARTAMENTOS, porSlug, DEPTOS_SIN_LOBBY } from '../domain/departamentos';
 import { CONTRATO_DATOS, nuevoId } from '../data/adaptador';
+import { CAPACIDADES, ETAPAS_METODO, SEGMENTOS, TARIFA_SONNET_5_5, costoEjecucion } from '../domain/core';
 import { crearAdaptadorDemo } from '../data/demo';
 import { crearAdaptadorReal } from '../data/real';
 import { estadoVisible } from '../components/TarjetaAgente';
@@ -171,5 +172,36 @@ describe('contrato de datos', () => {
     const r = crearAdaptadorReal();
     expect(r.escribible).toBe(false);
     await expect(r.crearTarea({} as never)).rejects.toThrow();
+  });
+});
+
+describe('Business Core · contrato comercial', () => {
+  it('el costo de una ejecución sale de los tokens y la tarifa', () => {
+    const c = costoEjecucion(
+      { tokensEntrada: 60000, tokensSalida: 3000, tokensCache: 0 },
+      TARIFA_SONNET_5_5,
+    );
+    /* 60k × 2/M + 3k × 10/M = 0,12 + 0,03 */
+    expect(c).toBeCloseTo(0.15, 4);
+  });
+
+  it('la caché abarata la entrada, no la encarece', () => {
+    const sinCache = costoEjecucion(
+      { tokensEntrada: 60000, tokensSalida: 3000, tokensCache: 0 }, TARIFA_SONNET_5_5);
+    const conCache = costoEjecucion(
+      { tokensEntrada: 10000, tokensSalida: 3000, tokensCache: 50000 }, TARIFA_SONNET_5_5);
+    expect(conCache).toBeLessThan(sinCache);
+  });
+
+  it('un tope de 30 USD alcanza para al menos 150 prospecciones', () => {
+    const porTarea = costoEjecucion(
+      { tokensEntrada: 60000, tokensSalida: 3000, tokensCache: 0 }, TARIFA_SONNET_5_5);
+    expect(Math.floor(30 / porTarea)).toBeGreaterThanOrEqual(150);
+  });
+
+  it('las etiquetas cubren todo el vocabulario del esquema', () => {
+    expect(Object.keys(SEGMENTOS)).toHaveLength(4);
+    expect(Object.keys(CAPACIDADES)).toHaveLength(4);
+    expect(Object.keys(ETAPAS_METODO)).toHaveLength(6);
   });
 });
