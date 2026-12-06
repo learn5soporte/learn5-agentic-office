@@ -1,0 +1,132 @@
+/* ESCENA · cuatro capas independientes sobre el mismo encuadre 1536×1024 */
+.escena { display: grid; gap: var(--s2); }
+.lienzo {
+  position: relative; aspect-ratio: 1536 / 1024; width: 100%;
+  border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg); background: #0b1b34;
+}
+.capa { position: absolute; inset: 0; }
+.capa-arte picture, .capa-arte img { width: 100%; height: 100%; display: block; }
+.capa-arte img { object-fit: contain; }
+.capa-rotulos, .capa-personajes { pointer-events: none; }
+
+/* ---------- rótulos flotantes ---------- */
+.rotulo-flot {
+  position: absolute; display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 10px 6px 7px; border-radius: 13px;
+  background: rgba(255, 255, 255, .93);
+  border: 1px solid rgba(255, 255, 255, .85);
+  border-left: 3px solid var(--c);
+  box-shadow: 0 2px 6px rgba(7, 29, 51, .16), 0 10px 26px rgba(7, 29, 51, .14);
+  backdrop-filter: blur(10px) saturate(1.15);
+  -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  transform-origin: left center; transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease;
+  max-width: 34%;
+}
+.rotulo-flot .num {
+  flex: 0 0 20px; width: 20px; height: 20px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--c); color: #fff; font-size: 11.5px; font-weight: 700;
+}
+.rotulo-flot .txt { min-width: 0; }
+.rotulo-flot .txt b { display: block; font-size: 12.5px; font-weight: 700; color: var(--midnight); line-height: 1.2; white-space: nowrap; }
+.rotulo-flot .txt i { display: block; font-style: normal; font-size: 10.5px; color: var(--slate); line-height: 1.3; white-space: nowrap; }
+.rotulo-flot .cifras { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; }
+.rotulo-flot em { font-style: normal; display: grid; place-items: center; }
+.rotulo-flot em.n {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 16%, #fff); color: var(--c);
+  border: 1px solid color-mix(in srgb, var(--c) 45%, #fff);
+  font-size: 11px; font-weight: 700;
+}
+.rotulo-flot em.alerta {
+  width: 18px; height: 18px; border-radius: 50%; background: var(--alert); color: #fff;
+  font-size: 11px; font-weight: 800;
+}
+.rotulo-flot em.vivo { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(21, 128, 61, .18); }
+.rotulo-flot em.vivo.late { animation: latido 2.4s ease-in-out infinite; }
+@keyframes latido { 0%, 100% { box-shadow: 0 0 0 2px rgba(21, 128, 61, .18); } 50% { box-shadow: 0 0 0 7px rgba(21, 128, 61, .05); } }
+.lienzo.con-foco .rotulo-flot { opacity: .45; }
+.lienzo.con-foco .rotulo-flot.activo { opacity: 1; transform: scale(1.04); box-shadow: 0 4px 10px rgba(7, 29, 51, .2), 0 16px 34px rgba(7, 29, 51, .22); }
+
+/* ---------- personajes ---------- */
+.persona { position: absolute; transform: translate(-50%, -100%); transform-origin: bottom center; }
+.persona img { width: 100%; height: 100%; object-fit: contain; display: block;
+  filter: drop-shadow(0 4px 6px rgba(7, 29, 51, .32)); }
+/* indicador de estado sobre la cabeza: discreto, el color del estado manda */
+.persona .indicador {
+  position: absolute; top: -9%; left: 50%; transform: translateX(-50%);
+  width: 26%; aspect-ratio: 1; border-radius: 50%;
+  background: var(--slate); border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(7, 29, 51, .4);
+  min-width: 7px; min-height: 7px;
+}
+.persona.working .indicador { background: var(--ok); }
+.persona.waiting_approval .indicador { background: var(--warn); }
+.persona.error .indicador { background: var(--alert); }
+.persona.idle .indicador, .persona.unknown .indicador { background: #CBD5E1; }
+.persona.idle { opacity: .88; }
+.persona.unknown { opacity: .7; }
+
+/* animaciones discretas, solo donde el estado lo justifica */
+.persona.animada.working { animation: respirar 3.4s ease-in-out infinite; }
+@keyframes respirar {
+  0%, 100% { transform: translate(-50%, -100%) scale(1); }
+  50%      { transform: translate(-50%, -101.4%) scale(1.012); }
+}
+.persona.animada.waiting_approval .indicador { animation: espera 2.6s ease-in-out infinite; }
+@keyframes espera { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.persona.animada.error .indicador { animation: aviso 1.8s steps(1, end) infinite; }
+@keyframes aviso { 0%, 60% { opacity: 1; } 61%, 100% { opacity: .35; } }
+
+/* ---------- hotspots ---------- */
+.capa-hotspots .sala {
+  position: absolute; cursor: pointer; padding: 0;
+  background: transparent; border: 2px solid transparent; border-radius: 14px;
+  transition: background .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.capa-hotspots .sala:hover, .capa-hotspots .sala:focus-visible {
+  background: rgba(255, 255, 255, .14);
+  border-color: var(--c);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 28%, transparent), inset 0 0 36px rgba(255, 255, 255, .22);
+}
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .rotulo-flot em.n { background: #eef4fa; color: var(--midnight); border-color: var(--line); }
+  .capa-hotspots .sala:hover, .capa-hotspots .sala:focus-visible { box-shadow: 0 0 0 4px rgba(0, 181, 197, .3); }
+}
+
+/* ---------- lista equivalente (móvil) ---------- */
+.lista-salas { display: none; list-style: none; margin: 0; padding: 0; gap: 6px; grid-template-columns: repeat(2, 1fr); }
+.lista-salas button {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 10px;
+  background: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--c);
+  border-radius: var(--r-sm); cursor: pointer; text-align: left;
+}
+.lista-salas .n { width: 19px; height: 19px; border-radius: 6px; display: grid; place-items: center; background: var(--c); color: #fff; font-size: 11px; font-weight: 700; flex: 0 0 19px; }
+.lista-salas .t { font-size: 12.5px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-salas .c { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--slate); }
+.pie-escena { margin: 0; font-size: 12px; color: var(--slate); line-height: 1.5; }
+
+@media (max-width: 900px) {
+  .rotulo-flot .txt i { display: none; }
+  .rotulo-flot .txt b { font-size: 11px; }
+  .rotulo-flot { padding: 4px 7px 4px 5px; gap: 6px; border-radius: 11px; }
+}
+@media (max-width: 680px) {
+  /* en móvil el rótulo se reduce a número y cifra; la lista de abajo da los nombres */
+  .rotulo-flot .txt { display: none; }
+  .rotulo-flot { max-width: none; padding: 3px; gap: 3px; border-left-width: 2px; }
+  .rotulo-flot .num { width: 17px; height: 17px; flex-basis: 17px; font-size: 10px; border-radius: 6px; }
+  .rotulo-flot em.n { min-width: 17px; height: 17px; font-size: 10px; padding: 0 4px; }
+  .rotulo-flot em.alerta { width: 15px; height: 15px; font-size: 10px; }
+  .lista-salas { display: grid; }
+  .persona .indicador { border-width: 1.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rotulo-flot, .capa-hotspots .sala { transition: none; }
+  .rotulo-flot em.vivo.late, .persona, .persona .indicador { animation: none; }
+}
+body.movimiento-reducido .rotulo-flot,
+body.movimiento-reducido .capa-hotspots .sala { transition: none; }
+body.movimiento-reducido .rotulo-flot em.vivo.late,
+body.movimiento-reducido .persona,
+body.movimiento-reducido .persona .indicador { animation: none; }

@@ -1,0 +1,41 @@
+/* Learn5 · tokens del documento maestro v1.0 */
+:root {
+  /* marca */
+  --midnight: #071D33;
+  --turquoise: #00B5C5;
+  --pearl: #F5F7FA;
+  --slate: #64748B;
+
+  /* superficies derivadas */
+  --ink: #0B2239;
+  --ink-2: #1D3A55;
+  --paper: #FFFFFF;
+  --paper-2: #FAFCFE;
+  --line: #E2E8F0;
+  --line-2: #CBD5E1;
+  --shadow: 0 1px 2px rgba(7, 29, 51, .06), 0 8px 24px rgba(7, 29, 51, .06);
+  --shadow-lg: 0 2px 6px rgba(7, 29, 51, .08), 0 18px 48px rgba(7, 29, 51, .12);
+
+  /* departamentos */
+  --strategy: #7968B5;
+  --growth: #35977E;
+  --creative: #C16C9D;
+  --operations: #5288BD;
+  --innovation: #D5A04E;
+  --tech: #329CA6;
+  --finance: #6979AE;
+  --lobby: #0E7490;
+
+  /* estado */
+  --ok: #15803D;
+  --warn: #B45309;
+  --alert: #B91C1C;
+
+  /* escala 4/8/16/24/32 */
+  --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 32px;
+  --r-sm: 12px; --r: 14px; --r-lg: 16px;
+
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --sidebar: 220px;
+  --activity: 300px;
+}
