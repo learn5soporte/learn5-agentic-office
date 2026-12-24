@@ -742,7 +742,7 @@ create trigger ejecuciones_organizacion before insert on core.ejecuciones
 -- Qué costó cada tarea, y qué queda por contrastar con el proveedor.
 create view core.orq_consumo with (security_invoker = true) as
   select p.org_id, p.flujo_id, p.tarea_id, p.orden, p.agente, p.modelo, p.modo,
-         p.costo_max_usd as reserva_usd, coalesce(e.costo_usd, 0) as costo_usd,
+         case p.modo when 'manual' then 0 else p.costo_max_usd end as reserva_usd, coalesce(e.costo_usd, 0) as costo_usd,
          p.por_conciliar, e.tokens_entrada, e.tokens_salida, e.inicio, e.fin
   from core.orq_pasos p left join core.ejecuciones e on e.id = p.ejecucion_id
   where p.modo is not null;

@@ -324,7 +324,8 @@ describe('modo manual', () => {
     await entregar(dos);
     expect((await org.estado(flujo)).flujo).toBe('completado');
     expect(await org.ejecuciones()).toHaveLength(0);
-    expect((await org.consumo()).map((c) => [c.modo, c.costo])).toEqual([['manual', 0], ['manual', 0]]);
+    expect((await org.consumo()).map((c) => [c.modo, c.reserva, c.costo]))
+      .toEqual([['manual', 0, 0], ['manual', 0, 0]]);
   });
 
   it('una tarea la toma uno, la entrega quien la tomó, y una vez', async () => {

@@ -11,7 +11,7 @@
       "ejecuciones": 2,
       "pasos": [
         {
-          "tarea_id": "de3c0f8d-2f86-40ae-b748-87af7aff4e04",
+          "tarea_id": "3763e6c6-049a-453c-9af4-4cbfaf0bbc68",
           "estado": "completed",
           "reflejo": "completed",
           "salida": {
@@ -21,7 +21,7 @@
           "ejecucion_id": null
         },
         {
-          "tarea_id": "61da68b0-f0a7-4a4a-b181-0703976e3312",
+          "tarea_id": "89c29128-b96b-4548-81be-95813f992193",
           "estado": "completed",
           "reflejo": "completed",
           "salida": {
@@ -41,14 +41,14 @@
       {
         "agente": "claude-simulado",
         "modo": "manual",
-        "reserva": 0.01,
+        "reserva": 0,
         "costo": 0,
         "por_conciliar": false
       },
       {
         "agente": "chatgpt-simulado",
         "modo": "manual",
-        "reserva": 0.01,
+        "reserva": 0,
         "costo": 0,
         "por_conciliar": false
       }
@@ -63,7 +63,7 @@
           "accion": "redactar",
           "agente": "claude-simulado"
         },
-        "cuando": "2026-12-24T06:53:32.439Z"
+        "cuando": "2026-12-24T06:54:08.343Z"
       },
       {
         "actor": "persona",
@@ -73,7 +73,7 @@
           "accion": "revisar",
           "agente": "chatgpt-simulado"
         },
-        "cuando": "2026-12-24T06:53:32.442Z"
+        "cuando": "2026-12-24T06:54:08.346Z"
       },
       {
         "actor": "persona",
@@ -83,40 +83,40 @@
           "limite_mes_usd": 0,
           "max_ejecuciones": 2
         },
-        "cuando": "2026-12-24T06:53:32.445Z"
+        "cuando": "2026-12-24T06:54:08.349Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_control",
         "accion": "reanudar",
         "detalle": {},
-        "cuando": "2026-12-24T06:53:32.449Z"
+        "cuando": "2026-12-24T06:54:08.352Z"
       },
       {
         "actor": "proponente",
         "entidad": "orq_flujo",
         "accion": "proponer",
         "detalle": {
-          "clave": "23580837-58a4-4f34-a6fc-64ea0f622bd2",
+          "clave": "4a7b9524-97c3-440e-9781-c32e6125ad66",
           "pasos": 2
         },
-        "cuando": "2026-12-24T06:53:32.456Z"
+        "cuando": "2026-12-24T06:54:08.358Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_flujo",
         "accion": "autorizar",
         "detalle": {},
-        "cuando": "2026-12-24T06:53:32.459Z"
+        "cuando": "2026-12-24T06:54:08.362Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_evento",
         "accion": "evento_recibido",
         "detalle": {
-          "clave": "inicio:de3c0f8d-2f86-40ae-b748-87af7aff4e04"
+          "clave": "inicio:3763e6c6-049a-453c-9af4-4cbfaf0bbc68"
         },
-        "cuando": "2026-12-24T06:53:32.460Z"
+        "cuando": "2026-12-24T06:54:08.363Z"
       },
       {
         "actor": "persona",
@@ -127,10 +127,10 @@
           "clave": "manual",
           "accion": "redactar",
           "agente": "claude-simulado",
-          "flujo_id": "b925f12e-28b8-410c-8dd9-dcfd827a31f7",
+          "flujo_id": "e62a3f11-9115-4e53-b8c7-979c1a2a3956",
           "reserva_usd": 0
         },
-        "cuando": "2026-12-24T06:53:32.469Z"
+        "cuando": "2026-12-24T06:54:08.372Z"
       },
       {
         "actor": "persona",
@@ -139,19 +139,19 @@
         "detalle": {
           "modo": "manual",
           "estado": "completada",
-          "flujo_id": "b925f12e-28b8-410c-8dd9-dcfd827a31f7",
+          "flujo_id": "e62a3f11-9115-4e53-b8c7-979c1a2a3956",
           "costo_usd": 0
         },
-        "cuando": "2026-12-24T06:53:32.472Z"
+        "cuando": "2026-12-24T06:54:08.376Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_evento",
         "accion": "evento_recibido",
         "detalle": {
-          "clave": "sucesor:de3c0f8d-2f86-40ae-b748-87af7aff4e04:61da68b0-f0a7-4a4a-b181-0703976e3312"
+          "clave": "sucesor:3763e6c6-049a-453c-9af4-4cbfaf0bbc68:89c29128-b96b-4548-81be-95813f992193"
         },
-        "cuando": "2026-12-24T06:53:32.474Z"
+        "cuando": "2026-12-24T06:54:08.377Z"
       },
       {
         "actor": "persona",
@@ -162,10 +162,10 @@
           "clave": "manual",
           "accion": "revisar",
           "agente": "chatgpt-simulado",
-          "flujo_id": "b925f12e-28b8-410c-8dd9-dcfd827a31f7",
+          "flujo_id": "e62a3f11-9115-4e53-b8c7-979c1a2a3956",
           "reserva_usd": 0
         },
-        "cuando": "2026-12-24T06:53:32.476Z"
+        "cuando": "2026-12-24T06:54:08.380Z"
       },
       {
         "actor": "persona",
@@ -174,17 +174,17 @@
         "detalle": {
           "modo": "manual",
           "estado": "completada",
-          "flujo_id": "b925f12e-28b8-410c-8dd9-dcfd827a31f7",
+          "flujo_id": "e62a3f11-9115-4e53-b8c7-979c1a2a3956",
           "costo_usd": 0
         },
-        "cuando": "2026-12-24T06:53:32.478Z"
+        "cuando": "2026-12-24T06:54:08.383Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_flujo",
         "accion": "completado",
         "detalle": {},
-        "cuando": "2026-12-24T06:53:32.479Z"
+        "cuando": "2026-12-24T06:54:08.384Z"
       }
     ]
   },
@@ -192,13 +192,13 @@
     "resumen": {
       "ejecutadas": [
         {
-          "ejecucionId": "f8af1eb3-5ccb-4c5f-89be-335f3af57a5f",
+          "ejecucionId": "3a359e99-87d9-43f9-a4c5-2f9e530ba01d",
           "agente": "claude-simulado",
           "accion": "redactar",
           "estado": "completada"
         },
         {
-          "ejecucionId": "5d0bf5a4-f23f-4ce4-bdb0-3ef882120ae8",
+          "ejecucionId": "fd83de76-1348-46d8-aec3-703c840af6ff",
           "agente": "chatgpt-simulado",
           "accion": "revisar",
           "estado": "completada"
@@ -213,17 +213,17 @@
       "ejecuciones": 2,
       "pasos": [
         {
-          "tarea_id": "5be96ce5-a9e3-4385-af8a-ddaf284caf4f",
+          "tarea_id": "12eb7da0-e8cc-471a-b550-27cdd30d4962",
           "estado": "completed",
           "reflejo": "completed",
           "salida": {
             "texto": "Taller de prueba. Dura dos horas. Es presencial."
           },
           "aprobacion_id": null,
-          "ejecucion_id": "f8af1eb3-5ccb-4c5f-89be-335f3af57a5f"
+          "ejecucion_id": "3a359e99-87d9-43f9-a4c5-2f9e530ba01d"
         },
         {
-          "tarea_id": "f3429bfb-41bc-4250-8e63-08daaaa0977c",
+          "tarea_id": "9e2a8bd7-e949-4288-83b7-f2326166e8e6",
           "estado": "completed",
           "reflejo": "completed",
           "salida": {
@@ -231,7 +231,7 @@
             "hallazgos": []
           },
           "aprobacion_id": null,
-          "ejecucion_id": "5d0bf5a4-f23f-4ce4-bdb0-3ef882120ae8"
+          "ejecucion_id": "fd83de76-1348-46d8-aec3-703c840af6ff"
         }
       ],
       "estados": [
@@ -258,21 +258,21 @@
     "ejecuciones": [
       {
         "agente": "claude-simulado",
-        "tarea_id": "5be96ce5-a9e3-4385-af8a-ddaf284caf4f",
+        "tarea_id": "12eb7da0-e8cc-471a-b550-27cdd30d4962",
         "resultado": "completada",
         "cerrada": true,
         "costo": 0.002,
-        "inicio": "2026-12-24T06:53:32.522Z",
-        "fin": "2026-12-24T06:53:32.528Z"
+        "inicio": "2026-12-24T06:54:08.430Z",
+        "fin": "2026-12-24T06:54:08.436Z"
       },
       {
         "agente": "chatgpt-simulado",
-        "tarea_id": "f3429bfb-41bc-4250-8e63-08daaaa0977c",
+        "tarea_id": "9e2a8bd7-e949-4288-83b7-f2326166e8e6",
         "resultado": "completada",
         "cerrada": true,
         "costo": 0.002,
-        "inicio": "2026-12-24T06:53:32.532Z",
-        "fin": "2026-12-24T06:53:32.535Z"
+        "inicio": "2026-12-24T06:54:08.440Z",
+        "fin": "2026-12-24T06:54:08.444Z"
       }
     ],
     "bitacora": [
@@ -284,7 +284,7 @@
           "accion": "redactar",
           "agente": "claude-simulado"
         },
-        "cuando": "2026-12-24T06:53:32.501Z"
+        "cuando": "2026-12-24T06:54:08.407Z"
       },
       {
         "actor": "persona",
@@ -294,18 +294,18 @@
           "accion": "revisar",
           "agente": "chatgpt-simulado"
         },
-        "cuando": "2026-12-24T06:53:32.503Z"
+        "cuando": "2026-12-24T06:54:08.409Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_control",
         "accion": "configurar",
         "detalle": {
-          "despachador": "ef8a1a41-d108-4c84-a05f-43aba3e59b34",
+          "despachador": "975aaaf8-516f-446d-9e55-3b516dfa6482",
           "limite_mes_usd": 1,
           "max_ejecuciones": 2
         },
-        "cuando": "2026-12-24T06:53:32.505Z"
+        "cuando": "2026-12-24T06:54:08.411Z"
       },
       {
         "actor": "persona",
@@ -314,40 +314,40 @@
         "detalle": {
           "modo": "autonomo"
         },
-        "cuando": "2026-12-24T06:53:32.507Z"
+        "cuando": "2026-12-24T06:54:08.414Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_control",
         "accion": "reanudar",
         "detalle": {},
-        "cuando": "2026-12-24T06:53:32.510Z"
+        "cuando": "2026-12-24T06:54:08.417Z"
       },
       {
         "actor": "proponente",
         "entidad": "orq_flujo",
         "accion": "proponer",
         "detalle": {
-          "clave": "a0db76b5-025e-4a93-b497-c7976fb4650b",
+          "clave": "26f1b2cd-1813-49da-a0fb-08ec22d95957",
           "pasos": 2
         },
-        "cuando": "2026-12-24T06:53:32.513Z"
+        "cuando": "2026-12-24T06:54:08.420Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_flujo",
         "accion": "autorizar",
         "detalle": {},
-        "cuando": "2026-12-24T06:53:32.514Z"
+        "cuando": "2026-12-24T06:54:08.422Z"
       },
       {
         "actor": "persona",
         "entidad": "orq_evento",
         "accion": "evento_recibido",
         "detalle": {
-          "clave": "inicio:5be96ce5-a9e3-4385-af8a-ddaf284caf4f"
+          "clave": "inicio:12eb7da0-e8cc-471a-b550-27cdd30d4962"
         },
-        "cuando": "2026-12-24T06:53:32.515Z"
+        "cuando": "2026-12-24T06:54:08.423Z"
       },
       {
         "actor": "despachador",
@@ -355,14 +355,14 @@
         "accion": "iniciar",
         "detalle": {
           "modo": "autonomo",
-          "clave": "inicio:5be96ce5-a9e3-4385-af8a-ddaf284caf4f",
+          "clave": "inicio:12eb7da0-e8cc-471a-b550-27cdd30d4962",
           "accion": "redactar",
           "agente": "claude-simulado",
-          "flujo_id": "e0f5fe8b-abf3-45a0-b796-8378480c0cea",
+          "flujo_id": "a1a94f16-d7ba-425a-aa26-8305ae88c199",
           "reserva_usd": 0.01,
-          "ejecucion_id": "f8af1eb3-5ccb-4c5f-89be-335f3af57a5f"
+          "ejecucion_id": "3a359e99-87d9-43f9-a4c5-2f9e530ba01d"
         },
-        "cuando": "2026-12-24T06:53:32.524Z"
+        "cuando": "2026-12-24T06:54:08.432Z"
       },
       {
         "actor": "despachador",
@@ -371,20 +371,20 @@
         "detalle": {
           "modo": "autonomo",
           "estado": "completada",
-          "flujo_id": "e0f5fe8b-abf3-45a0-b796-8378480c0cea",
+          "flujo_id": "a1a94f16-d7ba-425a-aa26-8305ae88c199",
           "costo_usd": 0.002,
-          "ejecucion_id": "f8af1eb3-5ccb-4c5f-89be-335f3af57a5f"
+          "ejecucion_id": "3a359e99-87d9-43f9-a4c5-2f9e530ba01d"
         },
-        "cuando": "2026-12-24T06:53:32.529Z"
+        "cuando": "2026-12-24T06:54:08.437Z"
       },
       {
         "actor": "despachador",
         "entidad": "orq_evento",
         "accion": "evento_recibido",
         "detalle": {
-          "clave": "sucesor:5be96ce5-a9e3-4385-af8a-ddaf284caf4f:f3429bfb-41bc-4250-8e63-08daaaa0977c"
+          "clave": "sucesor:12eb7da0-e8cc-471a-b550-27cdd30d4962:9e2a8bd7-e949-4288-83b7-f2326166e8e6"
         },
-        "cuando": "2026-12-24T06:53:32.530Z"
+        "cuando": "2026-12-24T06:54:08.438Z"
       },
       {
         "actor": "despachador",
@@ -392,14 +392,14 @@
         "accion": "iniciar",
         "detalle": {
           "modo": "autonomo",
-          "clave": "sucesor:5be96ce5-a9e3-4385-af8a-ddaf284caf4f:f3429bfb-41bc-4250-8e63-08daaaa0977c",
+          "clave": "sucesor:12eb7da0-e8cc-471a-b550-27cdd30d4962:9e2a8bd7-e949-4288-83b7-f2326166e8e6",
           "accion": "revisar",
           "agente": "chatgpt-simulado",
-          "flujo_id": "e0f5fe8b-abf3-45a0-b796-8378480c0cea",
+          "flujo_id": "a1a94f16-d7ba-425a-aa26-8305ae88c199",
           "reserva_usd": 0.01,
-          "ejecucion_id": "5d0bf5a4-f23f-4ce4-bdb0-3ef882120ae8"
+          "ejecucion_id": "fd83de76-1348-46d8-aec3-703c840af6ff"
         },
-        "cuando": "2026-12-24T06:53:32.533Z"
+        "cuando": "2026-12-24T06:54:08.441Z"
       },
       {
         "actor": "despachador",
@@ -408,18 +408,18 @@
         "detalle": {
           "modo": "autonomo",
           "estado": "completada",
-          "flujo_id": "e0f5fe8b-abf3-45a0-b796-8378480c0cea",
+          "flujo_id": "a1a94f16-d7ba-425a-aa26-8305ae88c199",
           "costo_usd": 0.002,
-          "ejecucion_id": "5d0bf5a4-f23f-4ce4-bdb0-3ef882120ae8"
+          "ejecucion_id": "fd83de76-1348-46d8-aec3-703c840af6ff"
         },
-        "cuando": "2026-12-24T06:53:32.536Z"
+        "cuando": "2026-12-24T06:54:08.445Z"
       },
       {
         "actor": "despachador",
         "entidad": "orq_flujo",
         "accion": "completado",
         "detalle": {},
-        "cuando": "2026-12-24T06:53:32.536Z"
+        "cuando": "2026-12-24T06:54:08.445Z"
       }
     ]
   }
