@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEPARTAMENTOS, porSlug, DEPTOS_SIN_LOBBY } from '../domain/departamentos';
 import { CONTRATO_DATOS, nuevoId } from '../data/adaptador';
 import { CAPACIDADES, ETAPAS_METODO, SEGMENTOS, TARIFA_SONNET_5_5, costoEjecucion } from '../domain/core';
-import { crearAdaptadorDemo } from '../data/demo';
+import { crearAdaptadorDemo } from './datos-ejemplo';
 import { crearAdaptadorReal } from '../data/real';
 import { estadoVisible } from '../components/TarjetaAgente';
 
@@ -95,29 +95,6 @@ describe('adaptador demo', () => {
     await ad.resolverAprobacion(ap.id, 'aprobada');
     d = await ad.cargar();
     expect(d.aprobaciones.find((a) => a.id === ap.id)!.estado).toBe('aprobada');
-  });
-});
-
-describe('adaptador real', () => {
-  it('no muestra métricas ficticias ni datos de demo', async () => {
-    const d = await crearAdaptadorReal().cargar();
-    expect(d.modo).toBe('real');
-    expect(d.conexion.conectado).toBe(false);
-    expect(d.tareas).toHaveLength(0);
-    expect(d.eventos).toHaveLength(0);
-    expect(d.agentes).toHaveLength(0);
-    expect(Object.values(d.indicadores).every((v) => v.length === 0)).toBe(true);
-  });
-
-  it('conserva los ocho espacios navegables', async () => {
-    const d = await crearAdaptadorReal().cargar();
-    expect(d.departamentos).toHaveLength(8);
-  });
-
-  it('rechaza escrituras mientras no haya backend', async () => {
-    const ad = crearAdaptadorReal();
-    expect(ad.escribible).toBe(false);
-    await expect(ad.moverTarea('x', 'running')).rejects.toThrow();
   });
 });
 

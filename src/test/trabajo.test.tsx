@@ -1,8 +1,10 @@
 import { beforeEach, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import App from '../App';
+import { cerrarOficina } from '../manual/sesion';
 
-const abrir = () => { window.location.hash = '#/trabajo'; return render(<App />); };
+/** Como cargar la página de nuevo. */
+const abrir = () => { cerrarOficina(); window.location.hash = '#/trabajo'; return render(<App />); };
 const boton = (name: string | RegExp) => screen.findByRole('button', { name }, { timeout: 10_000 });
 const escribir = async (etiqueta: string | RegExp, value: string) =>
   fireEvent.change(await screen.findByLabelText(etiqueta, {}, { timeout: 10_000 }), { target: { value } });
@@ -50,9 +52,27 @@ it('lleva un encargo de ChatGPT a Claude desde la pantalla, y sobrevive a una re
   expect(screen.queryByRole('article', { name: 'Guion' })).toBeNull();
 }, 40_000);
 
-it('no mezcla el trabajo real con los datos de demostración', async () => {
+it('el resto de la oficina refleja los encargos reales, y se encarga desde cada departamento', async () => {
   abrir();
-  await boton('Crear oficina');
-  expect(document.querySelector('.actividad')).toBeNull();
-  expect(screen.getByText('Datos reales')).toBeInTheDocument();
-}, 20_000);
+  await escribir('Organización', 'Empresa ficticia');
+  await escribir('Tu nombre', 'Persona');
+  fireEvent.click(await boton('Crear oficina'));
+  await boton('Crear y autorizar');
+
+  fireEvent.click(screen.getByRole('link', { name: /Growth Hub/ }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Nuevo encargo' }));
+  expect(await screen.findByLabelText('Departamento')).toHaveValue('growth');
+  await escribir('Título', 'Lista de prospectos');
+  await escribir('Qué hay que hacer', 'Busca diez.');
+  fireEvent.click(await boton('Crear y autorizar'));
+  fireEvent.click(await boton('Empezar: ChatGPT redacta'));
+  await screen.findByLabelText('Encargo');
+
+  fireEvent.click(screen.getByRole('link', { name: /Growth Hub/ }));
+  expect(await screen.findByText('Tomó:', { exact: false })).toHaveTextContent('Lista de prospectos');
+  expect(document.querySelector('[aria-label="En curso: 1 tareas"]')).toBeInTheDocument();
+  expect(screen.getByText('Tarea empezada: Lista de prospectos (ChatGPT redacta)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: /Finance Center/ }));
+  await screen.findByRole('heading', { name: 'Finance Center' });
+  expect(document.querySelector('.contenido .kpi .v')).toHaveTextContent('0');
+}, 40_000);

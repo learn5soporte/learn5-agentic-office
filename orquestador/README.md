@@ -45,8 +45,21 @@ código: crear, autorizar, copiar el encargo, pegar la respuesta y decidir.
   el navegador, o en la base privada del artefacto si se abre desde Claude. Si
   otro dispositivo guardó antes, el cambio se rechaza y se carga lo último.
 - `src/manual/agentes.ts` dice con quién se trabaja.
+- `src/data/instantanea.ts` saca de los encargos los indicadores, la actividad y
+  los agentes del resto de la oficina.
+- `src/manual/bandeja.ts` lleva los encargos autorizados a una página de Notion,
+  donde ChatGPT y Claude los leen y dejan su resultado. Cada uno tiene un código
+  estable (`ENC-…`), responsable, estado y resultado. Tras escribir, vuelve a leer
+  la página y solo entonces da el encargo por guardado; repetirlo no duplica.
+  Manda la oficina: si alguien cambia el estado en Notion, se corrige.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
   automática entre agentes.
+
+La bandeja usa el conector de Notion de quien abre la oficina, dentro de un
+artefacto de Claude: no hay claves en la página ni costo de API. Exige declarar
+en el artefacto `mcp` con `notion-fetch` y `notion-update-page`. Fuera de Claude
+no aparece, y el encargo se copia y se pega como antes. No despierta a ningún
+agente: la persona avisa a ChatGPT o a Claude, y acepta o no lo que respondan.
 
 Límites: es para una sola persona. Quien controla el navegador controla la base,
 así que los permisos ordenan el trabajo pero no protegen frente a esa persona.

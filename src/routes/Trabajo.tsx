@@ -1,35 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Copy, ExternalLink, Pause, Play, Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Check, Copy, ExternalLink, Pause, Play, Plus, RefreshCw } from 'lucide-react';
 import { encargoParaPegar } from '../../orquestador/encargo';
 import type { EstadoResultado } from '../../orquestador/contrato';
 import { DEPTOS_SIN_LOBBY, porSlug } from '../domain/departamentos';
 import { AGENTES } from '../manual/agentes';
-import { elegirAlmacenamiento } from '../manual/almacenamiento';
+import { Bandeja, elegirConector, idDePagina, type Sincronizado } from '../manual/bandeja';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
+import { abrirOficina } from '../manual/sesion';
+import { ESTADOS, SUCESOS, VERBO, codigo, correcciones, esperaCambios, turnoDe } from '../manual/trabajos';
 import { descargar } from '../manual/descargar';
 import '../styles/trabajo.css';
 
 /** Hace algo en la oficina y refresca la pantalla. Falso si falló. */
 type Hacer = (tarea: (o: Oficina) => Promise<unknown>) => Promise<boolean>;
-
-const ESTADOS: Record<TrabajoManual['estado'], string> = {
-  propuesto: 'Sin autorizar', activo: 'En curso', completado: 'Terminado',
-  en_revision: 'Necesita cambios', bloqueado: 'Bloqueado', fallido: 'No salió', cancelado: 'Cancelado',
-};
-const VERBO: Record<string, string> = { redactar: 'redacta', revisar: 'revisa' };
-const SUCESOS: Record<string, string> = {
-  proponer: 'Trabajo creado', autorizar: 'Autorizado por ti', iniciar: 'Tarea empezada',
-  cerrar: 'Respuesta entregada', completado: 'Trabajo terminado', en_revision: 'Quedó pendiente de cambios',
-  fallido: 'Cerrado sin resultado', bloquear: 'Bloqueado', omitir: 'No se pudo empezar', cancelar: 'Cancelado',
-  archivar: 'Cerrado sin pedir la corrección',
-};
-
-const correcciones = (t: TrabajoManual, todos: TrabajoManual[]) =>
-  todos.filter((otro) => otro.clave.startsWith(`correccion:${t.id}`));
-/** Ni hay una corrección en marcha o terminada, ni se dio por cerrado. */
-const esperaCambios = (t: TrabajoManual, todos: TrabajoManual[]) => t.estado === 'en_revision'
-  && correcciones(t, todos).every((c) => ['cancelado', 'fallido', 'bloqueado'].includes(c.estado))
-  && !t.historial.some((s) => s.accion === 'archivar');
 
 const fecha = (iso: string) => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' })
   .format(new Date(iso));
@@ -52,38 +36,24 @@ function useBorrador(clave: string) {
 
 export function Trabajo() {
   const oficina = useRef<Oficina | null>(null);
-  const [estado, setEstado] = useState<Estado | null | undefined>(undefined);
+  const [estado, fijarEstado] = useState<Estado | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // Sin cambios se conserva el objeto: así la bandeja no se revisa de más.
+  const setEstado = useCallback((nuevo: Estado | null) => fijarEstado((previo) =>
+    (JSON.stringify(previo) === JSON.stringify(nuevo) ? previo : nuevo)), []);
 
   useEffect(() => {
     let vigente = true;
-    (async () => {
-      try {
-        const [{ Oficina }, almacen] = await Promise.all([import('../manual/oficina'), elegirAlmacenamiento()]);
-        const abierta = await Oficina.abrir(almacen);
-        const leido = await abierta.leer();
-        if (!vigente) return;
-        oficina.current = abierta;
-        setEstado(leido);
-      } catch (e) {
-        if (vigente) setError(`No se pudo abrir la oficina. ${mensaje(e)}`);
-      }
-    })();
-    return () => { vigente = false; };
-  }, []);
-
-  // Al volver a la pestaña, se trae lo que se haya hecho en otro sitio.
-  useEffect(() => {
-    const alVolver = async () => {
-      const o = oficina.current;
-      if (!o || document.visibilityState !== 'visible') return;
-      try {
-        if (await o.actualizar()) setEstado(await o.leer());
-      } catch { /* si no hay conexión, lo dirá el siguiente cambio */ }
-    };
-    document.addEventListener('visibilitychange', alVolver);
-    return () => document.removeEventListener('visibilitychange', alVolver);
+    let soltar: (() => void) | undefined;
+    abrirOficina().then(async (o) => {
+      const refrescar = async () => { const leido = await o.leer(); if (vigente) setEstado(leido); };
+      if (!vigente) return;
+      oficina.current = o;
+      soltar = o.escuchar(() => void refrescar());
+      await refrescar();
+    }).catch((e) => { if (vigente) setError(`No se pudo abrir la oficina. ${mensaje(e)}`); });
+    return () => { vigente = false; soltar?.(); };
   }, []);
 
   const hacer = useCallback<Hacer>(async (tarea) => {
@@ -106,10 +76,9 @@ export function Trabajo() {
     <div className="pila trabajo">
       <header className="trabajo-cab">
         <div>
-          <h1>Trabajo con ChatGPT y Claude</h1>
-          <p>Tú llevas cada encargo a tu suscripción y traes la respuesta. La oficina ordena los turnos y lo registra todo.</p>
+          <h1>Encargos para ChatGPT y Claude</h1>
+          <p>Aquí entra todo lo que les pides. La oficina ordena los turnos y lo registra; tú decides qué se da por bueno.</p>
         </div>
-        <span className="etq-demo etq-real">Datos reales</span>
       </header>
 
       {error && <div className="aviso-fallo" role="alert"><span>{error}</span></div>}
@@ -118,7 +87,7 @@ export function Trabajo() {
       )}
       <fieldset className="sin-marco pila" disabled={ocupado} aria-busy={ocupado}>
         {estado === null && <Alta hacer={hacer} />}
-        {estado && <Tablero estado={estado} hacer={hacer} donde={oficina.current!.donde} />}
+        {estado && <Tablero estado={estado} hacer={hacer} oficina={oficina.current!} />}
       </fieldset>
     </div>
   );
@@ -149,14 +118,118 @@ function Alta({ hacer }: { hacer: Hacer }) {
   );
 }
 
-function Tablero({ estado, hacer, donde }: { estado: Estado; hacer: Hacer; donde: string }) {
+/** La bandeja compartida de Notion, si la oficina la tiene y puede usarla. */
+interface EstadoBandeja {
+  /** Falso donde no hay conector, por ejemplo fuera de Claude. */
+  disponible: boolean;
+  pagina: string | null;
+  ocupada: boolean;
+  fallo: string | null;
+  ultima: Sincronizado | null;
+  sincronizar: () => void;
+  elegir: (pagina: string | null) => Promise<void>;
+}
+const BandejaCtx = createContext<EstadoBandeja | null>(null);
+
+/* Tras abrir y tras cada cambio guardado, la bandeja se pone al día. Va aparte
+   del cambio: si Notion falla, lo hecho en la oficina sigue en pie. */
+function useBandeja(oficina: Oficina, trabajos: TrabajoManual[]): EstadoBandeja {
+  const [bandeja, setBandeja] = useState<Bandeja | null>(null);
+  const [disponible, setDisponible] = useState(false);
+  const [ocupada, setOcupada] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+  const [ultima, setUltima] = useState<Sincronizado | null>(null);
+  const cola = useRef<Promise<unknown>>(Promise.resolve());
+
+  const conectar = useCallback(async () => {
+    const conector = await elegirConector();
+    const pagina = conector && await oficina.bandeja();
+    setDisponible(!!conector);
+    setBandeja(conector && pagina ? new Bandeja(conector, pagina) : null);
+  }, [oficina]);
+  useEffect(() => { conectar().catch((e) => setFallo(mensaje(e))); }, [conectar]);
+
+  // De una en una: dos a la vez podrían escribir el mismo encargo dos veces.
+  const sincronizar = useCallback(() => {
+    if (!bandeja) return;
+    cola.current = cola.current.then(async () => {
+      setOcupada(true);
+      try {
+        setUltima(await bandeja.sincronizar(trabajos));
+        setFallo(null);
+      } catch (e) {
+        setFallo(mensaje(e));
+      }
+      setOcupada(false);
+    });
+  }, [bandeja, trabajos]);
+  useEffect(sincronizar, [sincronizar]);
+
+  return {
+    disponible, pagina: bandeja?.pagina ?? null, ocupada, fallo, ultima, sincronizar,
+    elegir: async (pagina) => {
+      setUltima(null);
+      setFallo(null);
+      await oficina.fijarBandeja(pagina);
+      await conectar();
+    },
+  };
+}
+
+function PanelBandeja({ bandeja: b }: { bandeja: EstadoBandeja }) {
+  const [enlace, setEnlace] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  if (!b.disponible) return null;
+
+  const enviar = (e: FormEvent) => {
+    e.preventDefault();
+    const pagina = idDePagina(enlace);
+    if (!pagina) { setError('Ese enlace no es de una página de Notion.'); return; }
+    setError(null);
+    b.elegir(pagina).catch((fallo) => setError(mensaje(fallo)));
+  };
+
+  if (!b.pagina) {
+    return (
+      <form className="tarjeta formulario" onSubmit={enviar}>
+        <h2>Bandeja compartida en Notion</h2>
+        <p className="ayuda">Los encargos autorizados se escriben en una página tuya, donde ChatGPT y Claude los leen y dejan su resultado. Usa tu conector de Notion, sin costo de API.</p>
+        <Campo id="bandeja" etiqueta="Enlace de la página">
+          <input id="bandeja" required value={enlace} onChange={(e) => setEnlace(e.target.value)} />
+        </Campo>
+        {error && <p className="aviso-fallo" role="alert">{error}</p>}
+        <div className="acciones"><button className="boton p">Usar esta página</button></div>
+      </form>
+    );
+  }
+  return (
+    <section className="tarjeta franja" aria-label="Bandeja compartida en Notion">
+      <p className="ayuda" role="status">
+        <b>Bandeja en Notion.</b>{' '}
+        {b.ocupada ? 'Poniendo al día…'
+          : b.fallo ?? (b.ultima && `Comprobado: todo está guardado, ${fecha(b.ultima.cuando)}.`)}
+      </p>
+      <div className="acciones">
+        <button className="boton" type="button" disabled={b.ocupada} onClick={b.sincronizar}>
+          <RefreshCw size={15} aria-hidden="true" /> {b.fallo ? 'Reintentar' : 'Buscar respuestas'}
+        </button>
+        <a className="boton" href={`https://www.notion.so/${b.pagina}`} target="_blank" rel="noreferrer">Abrir <ExternalLink size={14} aria-hidden="true" /></a>
+        <button className="boton suave" type="button" onClick={() => void b.elegir(null)}>Dejar de usarla</button>
+      </div>
+    </section>
+  );
+}
+
+function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; oficina: Oficina }) {
+  const bandeja = useBandeja(oficina, estado.trabajos);
+  const [parametros] = useSearchParams();
   const abiertos = estado.trabajos.filter((t) => ['propuesto', 'activo'].includes(t.estado)
     || esperaCambios(t, estado.trabajos));
   const cerrados = estado.trabajos.filter((t) => !abiertos.includes(t));
-  const [nuevo, setNuevo] = useState(estado.trabajos.length === 0);
+  const [nuevo, setNuevo] = useState(estado.trabajos.length === 0 || parametros.has('departamento'));
 
   return (
-    <>
+    <BandejaCtx.Provider value={bandeja}>
       <section className="tarjeta franja" aria-label="Estado de la oficina">
         <dl>
           <div><dt>Oficina</dt><dd>{estado.organizacion}</dd></div>
@@ -171,7 +244,9 @@ function Tablero({ estado, hacer, donde }: { estado: Estado; hacer: Hacer; donde
         </div>
       </section>
 
-      {nuevo && <Nuevo hacer={hacer} cerrar={() => setNuevo(false)} />}
+      {nuevo && <Nuevo hacer={hacer} sugerido={parametros.get('departamento')} cerrar={() => setNuevo(false)} />}
+
+      <PanelBandeja bandeja={bandeja} />
 
       {abiertos.map((t) => <Ficha key={t.id} trabajo={t} hacer={hacer} intento={correcciones(t, estado.trabajos).length + 1} />)}
       {abiertos.length === 0 && !nuevo && <p className="aviso">No hay trabajos abiertos. Crea uno para empezar.</p>}
@@ -193,7 +268,7 @@ function Tablero({ estado, hacer, donde }: { estado: Estado; hacer: Hacer; donde
 
       <section className="tarjeta pila-corta">
         <h2>Copia de seguridad</h2>
-        <p className="ayuda">Los datos se guardan {donde}. La copia es un archivo que puedes volver a cargar aquí.</p>
+        <p className="ayuda">Los datos se guardan {oficina.donde}. La copia es un archivo que puedes volver a cargar aquí.</p>
         <div className="acciones">
           <button className="boton" onClick={() => hacer(async (o) =>
             descargar(`oficina-${new Date().toLocaleDateString('sv')}.json`, await o.exportar()))}>
@@ -202,15 +277,16 @@ function Tablero({ estado, hacer, donde }: { estado: Estado; hacer: Hacer; donde
           <Restaurar hacer={hacer} reemplaza />
         </div>
       </section>
-    </>
+    </BandejaCtx.Provider>
   );
 }
 
-function Nuevo({ hacer, cerrar }: { hacer: Hacer; cerrar: () => void }) {
+function Nuevo({ hacer, cerrar, sugerido }: { hacer: Hacer; cerrar: () => void; sugerido: string | null }) {
   const [clave] = useState(() => crypto.randomUUID());
   const [titulo, setTitulo] = useBorrador('titulo');
   const [instrucciones, setInstrucciones] = useBorrador('instrucciones');
-  const [departamento, setDepartamento] = useState(DEPTOS_SIN_LOBBY[0].slug as string);
+  const [departamento, setDepartamento] = useState<string>(
+    (DEPTOS_SIN_LOBBY.find((d) => d.slug === sugerido) ?? DEPTOS_SIN_LOBBY[0]).slug);
   const [redacta, setRedacta] = useState(AGENTES[0].nombre);
   const [conRevision, setConRevision] = useState(true);
   const otros = AGENTES.filter((a) => a.nombre !== redacta);
@@ -290,14 +366,12 @@ const Etiqueta = ({ estado }: { estado: TrabajoManual['estado'] }) =>
 
 /** `intento`: qué corrección sería la siguiente; sin él, no se puede pedir. */
 function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer: Hacer; intento?: number }) {
-  const turno = t.estado === 'activo'
-    ? t.pasos.find((p) => p.estado === 'running') ?? t.pasos.find((p) => ['queued', 'blocked'].includes(p.estado))
-    : undefined;
+  const turno = turnoDe(t);
   const [aviso, setAviso] = useState<string | null>(null);
 
   return (
     <div className="pila-corta">
-      <p className="ayuda">{porSlug(t.departamento)?.rotulo} · creado el {fecha(t.creado)}</p>
+      <p className="ayuda">{codigo(t)} · {porSlug(t.departamento)?.rotulo} · creado el {fecha(t.creado)}</p>
       <ol className="turnos">
         {t.pasos.map((p) => (
           <li key={p.tarea} className={p.salida ? 'hecho' : p === turno ? 'ahora' : ''}
@@ -361,7 +435,15 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
   const [respuesta, setRespuesta] = useBorrador(paso.tarea);
   const [fallo, setFallo] = useState(false);
   const [motivo, setMotivo] = useState('');
-  const encargo = encargoParaPegar(paso);
+  const bandeja = useContext(BandejaCtx);
+  const enNotion = !!bandeja?.ultima;
+  const encargo = enNotion
+    ? `Atiende el encargo ${codigo(trabajo)} de la bandeja de la oficina, en https://www.notion.so/${bandeja.pagina}. Escribe el resultado allí, en su hueco PENDIENTE. No envíes ni publiques nada.`
+    : encargoParaPegar(paso);
+  const traida = bandeja?.ultima?.respuestas[paso.tarea];
+  const vacia = !respuesta.trim();
+  // Lo que ya se esté escribiendo aquí no se pisa.
+  useEffect(() => { if (traida && vacia) setRespuesta(traida); }, [traida]);
   const url = AGENTES.find((a) => a.nombre === paso.agente)?.url;
   const revisa = paso.accion === 'revisar';
 
@@ -372,15 +454,18 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
   return (
     <div className="turno">
       <section>
-        <h3>1. Lleva el encargo a {paso.agente}</h3>
-        <pre className="texto corto" tabIndex={0} aria-label="Encargo">{encargo}</pre>
+        <h3>1. {traida ? `${paso.agente} ya respondió en Notion` : enNotion ? `El encargo está en Notion: avisa a ${paso.agente}` : `Lleva el encargo a ${paso.agente}`}</h3>
+        {!traida && <pre className="texto corto" tabIndex={0} aria-label="Encargo">{encargo}</pre>}
         <div className="acciones">
-          <Copiar texto={encargo} etiqueta="Copiar encargo" principal />
+          <Copiar texto={encargo} etiqueta={enNotion ? 'Copiar aviso' : 'Copiar encargo'} principal={!traida} />
           {url && <a className="boton" href={url} target="_blank" rel="noreferrer">Abrir {paso.agente} <ExternalLink size={14} aria-hidden="true" /></a>}
         </div>
       </section>
       <section>
-        <h3><label htmlFor={`r-${paso.tarea}`}>2. Pega aquí su respuesta</label></h3>
+        <h3><label htmlFor={`r-${paso.tarea}`}>2. {enNotion ? 'Su respuesta' : 'Pega aquí su respuesta'}</label></h3>
+        {enNotion && <p className="ayuda">{traida
+          ? (traida === respuesta.trim() ? `Es la que dejó ${paso.agente} en Notion. Léela antes de decidir.` : <>En Notion hay otra respuesta. <button className="boton suave" type="button" onClick={() => setRespuesta(traida)}>Usar la de Notion</button></>)
+          : 'Todavía no hay respuesta en Notion. También puedes pegarla aquí.'}</p>}
         <textarea id={`r-${paso.tarea}`} rows={8} value={respuesta} onChange={(e) => setRespuesta(e.target.value)} />
       </section>
       <section>

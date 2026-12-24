@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { useDatos } from '../data/provider';
 import { porSlug } from '../domain/departamentos';
@@ -10,7 +11,7 @@ export function ColaAprobaciones({ slug }: { slug?: Slug }) {
   const lista = (datos?.aprobaciones ?? []).filter((a) => (slug ? a.departamento === slug : true));
   const pend = lista.filter((a) => a.estado === 'pendiente');
 
-  if (!lista.length) return <p className="aviso">Sin solicitudes de aprobación.</p>;
+  if (!lista.length) return <p className="aviso">Nada espera tu decisión.</p>;
 
   return (
     <div className="agentes">
@@ -26,14 +27,16 @@ export function ColaAprobaciones({ slug }: { slug?: Slug }) {
               <button className="mini p" onClick={() => resolverAprobacion(a.id, 'aprobada')}>Aprobar</button>
               <button className="mini" onClick={() => resolverAprobacion(a.id, 'rechazada')}>Rechazar</button>
             </span>
+          ) : a.estado === 'pendiente' ? (
+            <Link className="mini p" style={{ marginLeft: 'auto' }} to="/trabajo">Decidir</Link>
           ) : (
-            <span className={`estado${a.estado === 'aprobada' ? ' working' : a.estado === 'pendiente' ? ' waiting_approval' : ''}`}>
+            <span className={`estado${a.estado === 'aprobada' ? ' working' : ''}`}>
               {a.estado}
             </span>
           )}
         </div>
       ))}
-      {pend.length > 0 && (
+      {pend.length > 0 && escribible && (
         <p className="aviso">Las acciones externas (envíos, publicaciones, gastos) requieren esta aprobación y no se ejecutan solas.</p>
       )}
     </div>

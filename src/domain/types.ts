@@ -7,7 +7,8 @@ export type EstadoTarea =
   | 'approved' | 'completed' | 'failed' | 'cancelled';
 
 export type EstadoAgente =
-  | 'idle' | 'working' | 'waiting_approval' | 'offline' | 'error' | 'unknown';
+  | 'idle' | 'assigned'         // asignado: tomó un encargo y nadie informa de si sigue en ello
+  | 'working' | 'waiting_approval' | 'offline' | 'error' | 'unknown';
 
 export type Slug =
   | 'lobby' | 'strategy' | 'growth' | 'creative'
@@ -42,7 +43,7 @@ export interface Tarea {
   objetivo: string;
   criterioAceptacion: string;
   estado: EstadoTarea;
-  prioridad: 'alta' | 'media' | 'baja';
+  prioridad: 'alta' | 'media' | 'baja' | null;   // null = nadie la fijó
   responsable: string;
   agenteId?: string;
   vence: string | null;          // ISO corto

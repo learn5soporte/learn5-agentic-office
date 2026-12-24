@@ -45,6 +45,8 @@ export interface Trabajo {
 
 export interface Estado {
   organizacion: string;
+  /** Quien usa la oficina. */
+  persona: string;
   modo: string;
   detenido: boolean;
   costoUsd: number;
@@ -54,6 +56,7 @@ export interface Estado {
 const CONSULTA = `
   select json_build_object(
     'organizacion', (select nombre from core.organizaciones),
+    'persona', (select nombre from core.miembros where usuario_id = auth.uid()),
     'modo', c.modo, 'detenido', c.detenido,
     'costoUsd', (select coalesce(sum(costo_usd), 0) from core.orq_consumo),
     'trabajos', (select coalesce(json_agg(json_build_object(
@@ -75,6 +78,7 @@ const CONSULTA = `
 export class Oficina {
   private usuario: string | null = null;
   private cola: Promise<unknown> = Promise.resolve();
+  private oyentes = new Set<() => void>();
 
   private constructor(private base: Base, private almacen: Almacenamiento, private copia: string | null) {}
 
@@ -86,6 +90,17 @@ export class Oficina {
   }
 
   get donde() { return this.almacen.donde; }
+
+  bandeja() { return this.almacen.bandeja(); }
+  fijarBandeja(pagina: string | null) { return this.almacen.fijarBandeja(pagina); }
+
+  /** Avisa después de cada cambio guardado, también si vino de otro sitio. */
+  escuchar(avisar: () => void): () => void {
+    this.oyentes.add(avisar);
+    return () => { this.oyentes.delete(avisar); };
+  }
+
+  private avisar() { for (const avisar of [...this.oyentes]) avisar(); }
 
   /** Nulo si todavía no se ha creado la organización. */
   leer(): Promise<Estado | null> {
@@ -101,6 +116,7 @@ export class Oficina {
     return this.enCola(async () => {
       if (!await this.almacen.cambio()) return false;
       await this.cargar(await this.almacen.leer());
+      this.avisar();
       return true;
     });
   }
@@ -225,6 +241,7 @@ export class Oficina {
         const copia = await this.base.volcar();
         await this.almacen.guardar(copia);
         this.copia = copia;
+        this.avisar();
         return resultado;
       } catch (error) {
         const actual = await this.almacen.leer().catch(() => guardada);
