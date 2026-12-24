@@ -15,7 +15,7 @@ describe('interfaz', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: /Learn5 Lobby/i })).toBeInTheDocument());
     const salas = document.querySelectorAll('.capa-hotspots .sala');
     expect(salas).toHaveLength(8);
-    salas.forEach((s) => expect(s.getAttribute('aria-label')).toMatch(/tareas abiertas/));
+    salas.forEach((s) => expect(s.getAttribute('aria-label')).toMatch(/tareas? abiertas?/));
     expect(screen.getByRole('button', { name: /Strategy Hub — Dirección y estrategia/ })).toBeInTheDocument();
   });
 
@@ -51,7 +51,8 @@ describe('interfaz', () => {
     expect(document.querySelectorAll('.capa-personajes .persona')).toHaveLength(0);
     expect(document.querySelectorAll('.rotulo-flot em.n')).toHaveLength(0);
     expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8);
-    expect(screen.getByText(/no muestra cifras ni presencia de agentes/)).toBeInTheDocument();
+    expect(document.querySelectorAll('.lista-salas button.reposo')).toHaveLength(8);
+    expect(screen.getByRole('link', { name: /Sin encargos abiertos/ })).toBeInTheDocument();
   });
 
   it('vincula cada agente con la tarea en la que está', async () => {

@@ -6,6 +6,7 @@ import { RejillaKPI } from '../components/RejillaKPI';
 import { TableroTareas } from '../components/TableroTareas';
 import { TarjetaAgente, tareaDeAgente } from '../components/TarjetaAgente';
 import { ColaAprobaciones } from '../components/ColaAprobaciones';
+import { VistaSala } from '../office/VistaSala';
 import { SolicitudTrabajo } from '../components/SolicitudTrabajo';
 
 export function Departamento() {
@@ -31,6 +32,7 @@ export function Departamento() {
   return (
     <div className="pila">
       <header className="dep-cab" style={{ ['--c' as any]: dep.color }}>
+        <VistaSala slug={dep.slug} />
         <div>
           <h1>{dep.nombre}</h1>
           <p>{dep.rotulo} · {dep.proposito}</p>

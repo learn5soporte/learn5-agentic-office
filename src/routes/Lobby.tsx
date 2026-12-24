@@ -37,7 +37,7 @@ export function Lobby() {
 
       <RejillaKPI indicadores={datos.indicadores.global ?? []} />
 
-      <EscenaOficina tareas={datos.tareas} agentes={datos.agentes} demo={modo === 'demo'} animar={!reducido} />
+      <EscenaOficina tareas={datos.tareas} agentes={datos.agentes} animar={!reducido} />
 
       <div className="dos-col">
         <section className="tarjeta">

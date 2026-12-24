@@ -17,16 +17,32 @@ export const SALAS: Record<Slug, Caja> = {
   lobby:      { x: 35, y: 75, w: 30, h: 15 },
 };
 
-/* Esquina superior izquierda de cada rótulo flotante, dentro de su sala. */
+/* Esquina superior izquierda de cada rótulo: pegado al techo de su sala, para
+   que se vea el mobiliario. */
 export const ROTULOS: Record<Slug, { x: number; y: number }> = {
-  strategy:   { x: 37,   y: 9.5 },
-  growth:     { x: 12.5, y: 29 },
-  creative:   { x: 60.5, y: 29 },
-  operations: { x: 9.5,  y: 45 },
-  innovation: { x: 60.5, y: 45 },
-  finance:    { x: 9.5,  y: 60 },
-  tech:       { x: 63.5, y: 60 },
-  lobby:      { x: 35.5, y: 75.5 },
+  strategy:   { x: 41.5, y: 9.6 },
+  growth:     { x: 13.2, y: 28.4 },
+  creative:   { x: 61,   y: 28.4 },
+  operations: { x: 10,   y: 44.2 },
+  innovation: { x: 61,   y: 44.2 },
+  finance:    { x: 9.5,  y: 60.2 },
+  tech:       { x: 61,   y: 60.2 },
+  lobby:      { x: 42,   y: 75.2 },
+};
+
+/* Centro y diámetro del núcleo, en el atrio. */
+export const NUCLEO = { x: 49.8, y: 50.1, ancho: 19.6 };
+
+/* Del núcleo a cada sala por el canto de los forjados, en píxeles del arte. */
+export const TRAZAS: Record<Slug, string> = {
+  strategy:   'M765 370 V268 H330 M765 268 H1200',
+  growth:     'M645 437 H105',
+  creative:   'M885 437 H1420',
+  operations: 'M645 595 H80',
+  innovation: 'M885 595 H1445',
+  finance:    'M765 660 V712 Q620 712 540 741 H115',
+  tech:       'M765 660 V712 Q910 712 990 741 H1405',
+  lobby:      'M765 660 V770',
 };
 
 /* Dónde se para cada personaje: los pies sobre el suelo de su planta.
