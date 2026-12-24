@@ -33,6 +33,26 @@ npm run test:orquestador     # tipos y pruebas
 npm run piloto:orquestador   # imprime el recorrido completo en JSON
 ```
 
+## La pantalla
+
+En la oficina, «ChatGPT y Claude» (`#/trabajo`) lleva el modo manual sin tocar
+código: crear, autorizar, copiar el encargo, pegar la respuesta y decidir.
+
+- `src/manual/base.ts` ejecuta en el navegador un Postgres (PGlite, gratuito y
+  de código abierto) con las migraciones 0001 y 0002. Las reglas son las mismas;
+  no hay una segunda versión de ellas en la pantalla.
+- `src/manual/almacenamiento.ts` guarda una copia completa tras cada cambio: en
+  el navegador, o en la base privada del artefacto si se abre desde Claude. Si
+  otro dispositivo guardó antes, el cambio se rechaza y se carga lo último.
+- `src/manual/agentes.ts` dice con quién se trabaja.
+- Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
+  automática entre agentes.
+
+Límites: es para una sola persona. Quien controla el navegador controla la base,
+así que los permisos ordenan el trabajo pero no protegen frente a esa persona.
+Para un equipo hace falta Supabase. Una copia solo se carga en la versión del
+esquema que la hizo: una migración nueva tiene que traer su conversión.
+
 ## Cómo funciona
 
 ```
@@ -131,5 +151,3 @@ Aparte queda el alojamiento del despachador, que no está decidido.
   proceso permanente ni programación; activarla requiere autorización.
 - **Supabase real.** Las pruebas usan Postgres 16 con el entorno de Supabase
   simulado. Hay que repetirlas en un proyecto de pruebas.
-- **Pantalla.** El modo manual se usa por ahora desde código; falta llevarlo a la
-  oficina.

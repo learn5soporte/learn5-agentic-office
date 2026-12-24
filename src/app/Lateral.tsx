@@ -27,6 +27,12 @@ export function Lateral({ abierta, cerrar }: { abierta: boolean; cerrar: () => v
         </NavLink>
       ))}
 
+      <p className="grupo">Trabajo</p>
+      <NavLink to="/trabajo" onClick={cerrar} className={({ isActive }) => `nav-item${isActive ? ' activo' : ''}`}>
+        <span className="pt" aria-hidden="true" />
+        <span>ChatGPT y Claude</span>
+      </NavLink>
+
       <p className="grupo">Pendiente · Sprint 2</p>
       {EXTRA.map((e) => (
         <span key={e} className="nav-item" aria-disabled="true" style={{ color: 'var(--slate)', cursor: 'not-allowed' }}>
