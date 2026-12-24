@@ -31,23 +31,37 @@ Node 18 o superior. No hay variables de entorno todavía; cuando exista backend
 (Sprint 2) se añadirá un `.env.example` **sin secretos**, con la URL del proyecto
 y la clave pública. Las credenciales de servicio nunca van en el cliente.
 
-## La escena, por capas (Sprint 1.1 → 1.2)
+## La escena, por capas (Sprint 1.1 → VIS-001)
 
-El arte es el **render limpio del kit gráfico** (1536 × 1024, sin texto
-incrustado y sin retoques por mi parte). La escena se compone en cuatro capas
+El arte parte del render del kit gráfico (1536 × 1024), retocado en VIS-001: sin
+la escultura del infinito y sin morados. La escena se compone en capas
 independientes sobre el mismo encuadre 3:2:
 
 | Capa | Qué es | Dónde |
 |---|---|---|
-| 1 · arte | el render limpio; `<picture>` cambia a la versión móvil bajo 680 px | `office-base.webp` · `office-mobile.webp` |
-| 2 · personajes | el personaje 3D del kit, uno por agente en su puesto | `src/office/CapaPersonajes.tsx` |
-| 3 · rótulos | pastillas flotantes con color departamental | `EscenaOficina.tsx` |
-| 4 · hotspots | botones reales, invisibles, sobre cada sala | `EscenaOficina.tsx` |
+| 1 · arte | el render; `<picture>` cambia a la versión móvil bajo 680 px | `office-base.webp` · `office-mobile.webp` |
+| 2 · trazas | la luz que une el núcleo con cada sala; se enciende si la sala tiene encargos | `CapaTrazas` en `Nucleo.tsx` |
+| 3 · personajes | el personaje 3D del kit, uno por agente en su puesto | `CapaPersonajes.tsx` |
+| 4 · rótulos | icono de la función, nombre, situación y número de tareas | `EscenaOficina.tsx` |
+| 5 · hotspots | botones reales, invisibles, sobre cada sala | `EscenaOficina.tsx` |
+| 6 · núcleo | el logotipo original y un anillo con un tramo por departamento; lleva a `#/trabajo` | `Nucleo.tsx` |
 
-**Calibración.** Todas las posiciones viven en `src/office/salas.ts`, en
-porcentaje del encuadre: `SALAS` (hotspots), `ROTULOS` (anclaje de cada pastilla)
-y `PUESTOS` (dónde se para cada personaje). Sustituir el render por otro con el
-mismo encuadre no obliga a tocar una línea de código.
+Debajo, ocho tarjetas dicen lo mismo con texto: función, situación y tarea.
+
+**Actividad real.** Todo lo anterior sale de `actividadDe` (`src/office/actividad.ts`),
+que solo mira las tareas del departamento. Manda lo que más atención pide:
+bloqueo o fallo, espera tu decisión, en manos de alguien, en cola. Sin tareas,
+«En reposo». «En manos de Claude» significa que tiene el encargo, no que esté
+escribiendo en ese momento.
+
+**Identidad.** Paleta y tipografía de learn5.pro en `tokens.css`; Plus Jakarta
+Sans va incluida en el paquete, sin pedirla a terceros. Otra organización cambia
+`tokens.css`, `logo-learn5.png` y, si quiere, el render.
+
+**Calibración.** Todas las posiciones viven en `src/office/salas.ts`: `SALAS`
+(hotspots), `ROTULOS`, `PUESTOS` (personajes) y `NUCLEO`, en porcentaje del
+encuadre, y `TRAZAS`, en píxeles del arte. Un render nuevo con el mismo encuadre
+solo obliga a recalibrar ese archivo.
 
 **Personajes.** Cada agente es ahora el personaje del kit (`agent-idle.webp`,
 una pose estática) plantado en su puesto, con los pies sobre el suelo de su
@@ -74,9 +88,8 @@ apagaría sola al día siguiente. El resto del conjunto es fijo y determinista.
 la tarjeta de la tarea sale del mismo dato (`tareaDeAgente`), nunca de una
 animación suelta.
 
-**Móvil.** Por debajo de 680 px las pastillas se reducen a número y cifra, y
-debajo de la escena aparece la lista equivalente con los ocho nombres, tocable.
-La escena no se encoge hasta volverse ilegible.
+**Móvil.** Por debajo de 680 px los rótulos se reducen a icono y cifra; los
+nombres y la situación se leen en las tarjetas de debajo.
 
 ## Estructura
 
@@ -85,7 +98,7 @@ src/
   domain/        tipos, los 8 espacios, método y capacidades
   data/          adaptador (contrato), demo.ts, real.ts, provider.tsx
   app/           Cabecera, Lateral, PanelActividad
-  office/        Edificio.tsx (arte SVG) + EscenaOficina.tsx (hotspots)
+  office/        EscenaOficina.tsx, Nucleo.tsx, actividad.ts, salas.ts
   components/    RejillaKPI, TableroTareas, TarjetaAgente, ColaAprobaciones,
                  SolicitudTrabajo, Metodo
   routes/        Lobby, Departamento
@@ -149,7 +162,6 @@ en pantalla. `npm test` las corre; `npm run typecheck` comprueba tipos sin compi
    recargar. Es Sprint 2.
 4. **Sin integraciones**: ni Gmail, ni calendario, ni redes, ni repositorio. No
    audité el repositorio de Learn5 porque no tengo acceso a él.
-5. **Tipografía Inter** se carga desde Google Fonts; sin red usa la del sistema.
 
 ## Pendientes antes del Sprint 2
 
