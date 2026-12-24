@@ -24,10 +24,11 @@ const SUCESOS: Record<string, string> = {
   archivar: 'Cerrado sin pedir la corrección',
 };
 
-const claveCorreccion = (t: TrabajoManual) => `correccion:${t.id}`;
-/** Ni se pidió ya la corrección, ni se dio por cerrado. */
+const correcciones = (t: TrabajoManual, todos: TrabajoManual[]) =>
+  todos.filter((otro) => otro.clave.startsWith(`correccion:${t.id}`));
+/** Ni hay una corrección en marcha o terminada, ni se dio por cerrado. */
 const esperaCambios = (t: TrabajoManual, todos: TrabajoManual[]) => t.estado === 'en_revision'
-  && !todos.some((otro) => otro.clave === claveCorreccion(t))
+  && correcciones(t, todos).every((c) => ['cancelado', 'fallido', 'bloqueado'].includes(c.estado))
   && !t.historial.some((s) => s.accion === 'archivar');
 
 const fecha = (iso: string) => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' })
@@ -172,7 +173,7 @@ function Tablero({ estado, hacer, donde }: { estado: Estado; hacer: Hacer; donde
 
       {nuevo && <Nuevo hacer={hacer} cerrar={() => setNuevo(false)} />}
 
-      {abiertos.map((t) => <Ficha key={t.id} trabajo={t} hacer={hacer} />)}
+      {abiertos.map((t) => <Ficha key={t.id} trabajo={t} hacer={hacer} intento={correcciones(t, estado.trabajos).length + 1} />)}
       {abiertos.length === 0 && !nuevo && <p className="aviso">No hay trabajos abiertos. Crea uno para empezar.</p>}
 
       {cerrados.length > 0 && (
@@ -271,7 +272,7 @@ function Nuevo({ hacer, cerrar }: { hacer: Hacer; cerrar: () => void }) {
   );
 }
 
-function Ficha({ trabajo, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
+function Ficha({ trabajo, hacer, intento }: { trabajo: TrabajoManual; hacer: Hacer; intento: number }) {
   return (
     <article className="tarjeta ficha" aria-label={trabajo.nombre}
              style={{ ['--c' as any]: porSlug(trabajo.departamento)?.color }}>
@@ -279,7 +280,7 @@ function Ficha({ trabajo, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
         <h2>{trabajo.nombre}</h2>
         <Etiqueta estado={trabajo.estado} />
       </header>
-      <Cuerpo trabajo={trabajo} hacer={hacer} abierto />
+      <Cuerpo trabajo={trabajo} hacer={hacer} intento={intento} />
     </article>
   );
 }
@@ -287,7 +288,8 @@ function Ficha({ trabajo, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
 const Etiqueta = ({ estado }: { estado: TrabajoManual['estado'] }) =>
   <span className={`estado-trabajo ${estado}`}>{ESTADOS[estado]}</span>;
 
-function Cuerpo({ trabajo: t, hacer, abierto = false }: { trabajo: TrabajoManual; hacer: Hacer; abierto?: boolean }) {
+/** `intento`: qué corrección sería la siguiente; sin él, no se puede pedir. */
+function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer: Hacer; intento?: number }) {
   const turno = t.estado === 'activo'
     ? t.pasos.find((p) => p.estado === 'running') ?? t.pasos.find((p) => ['queued', 'blocked'].includes(p.estado))
     : undefined;
@@ -330,7 +332,7 @@ function Cuerpo({ trabajo: t, hacer, abierto = false }: { trabajo: TrabajoManual
       )}
       {turno?.estado === 'running' && <Turno key={turno.tarea} trabajo={t} paso={turno} hacer={hacer} />}
 
-      {abierto && t.estado === 'en_revision' && <Correccion trabajo={t} hacer={hacer} />}
+      {intento && t.estado === 'en_revision' && <Correccion trabajo={t} hacer={hacer} intento={intento} />}
 
       {t.pasos.filter((p) => p.salida).map((p) => (
         <details key={p.tarea} className="salida"
@@ -409,16 +411,16 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
 
 /* Una corrección es un trabajo nuevo que lleva lo anterior. Así cada vuelta la
    decide una persona, y dos agentes no pueden quedarse dándose la réplica. */
-function Correccion({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
+function Correccion({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer: Hacer; intento: number }) {
   const [redaccion, revision] = t.pasos;
   const [observaciones, setObservaciones] = useState(revision?.salida?.texto ?? '');
-  // La clave sale del trabajo: pedir dos veces lo mismo no crea dos.
+  // La clave sale del trabajo y del intento: pedir dos veces lo mismo no crea dos.
   const enviar = (e: FormEvent) => {
     e.preventDefault();
     const vuelta = Number(/ \(vuelta (\d+)\)$/.exec(t.nombre)?.[1] ?? 1) + 1;
     void hacer(async (o) => {
       await o.proponer({
-        clave: claveCorreccion(t),
+        clave: `correccion:${t.id}:${intento}`,
         titulo: `${t.nombre.replace(/ \(vuelta \d+\)$/, '')} (vuelta ${vuelta})`,
         instrucciones: redaccion.entrada.instrucciones,
         departamento: t.departamento,

@@ -40,6 +40,14 @@ it('lleva un encargo de ChatGPT a Claude desde la pantalla, y sobrevive a una re
   expect(screen.getByRole('article', { name: 'Guion (vuelta 2)' })).toBeInTheDocument();
   expect(screen.queryByRole('article', { name: 'Guion' })).toBeNull();
   expect(screen.getByText('0.00 USD')).toBeInTheDocument();
+
+  // Si la corrección se cancela, el original vuelve a admitir otra.
+  fireEvent.click(await boton('Cancelar trabajo'));
+  fireEvent.click(await boton('Sí, cancelarlo'));
+  await screen.findByRole('article', { name: 'Guion' });
+  fireEvent.click(await boton('Pedir la corrección'));
+  await boton('Empezar: ChatGPT redacta');
+  expect(screen.queryByRole('article', { name: 'Guion' })).toBeNull();
 }, 40_000);
 
 it('no mezcla el trabajo real con los datos de demostración', async () => {
