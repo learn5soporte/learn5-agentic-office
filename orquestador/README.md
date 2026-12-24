@@ -59,8 +59,8 @@ gasta dos veces ni se salta un permiso.
 | Permisos | Lista de acciones por agente; lo que no está, está prohibido. Nadie revisa su propio trabajo |
 | Autoridad | Autorizar, reanudar, configurar y conceder permisos exige una persona con rol de aprobación. Un agente no puede, ni aunque tenga ese rol |
 | Trazabilidad | `core.eventos` con origen `orquestador`: quién, qué, cuándo, por qué evento y con qué costo |
-| Parada | `orq_detener` (cualquiera que opere) para la organización y aborta lo que esté en curso; `orq_cancelar` para un flujo. Nace detenido |
-| Fallos | Sin reintentos. Si no se sabe cuánto costó, se carga la reserva entera y queda por conciliar. Tras cortar una ejecución no se lanza otra en esa pasada. Lo que se queda colgado vence |
+| Parada | `orq_detener` (cualquiera que opere) para la organización y aborta lo que esté en curso; `orq_cancelar` para un flujo, también si está bloqueado. Nace detenido |
+| Fallos | Sin reintentos. Si no se sabe cuánto costó, se carga la reserva entera y queda por conciliar. Mientras no se sepa, no se lanza otra en esa pasada. `orq_conciliar` pone el costo real, que es el que miden los topes. Lo que se queda colgado vence |
 
 Un flujo `bloqueado`, `fallido` o `en_revision` no se reabre: se corrige la
 causa y se propone otro.
