@@ -4,7 +4,7 @@
    Esto es el contrato que verán la oficina, ChatGPT y cualquier otro agente.
    Si cambia aquí, cambia allá, y sube la versión de CONTRATO_DATOS. */
 
-export const CONTRATO_CORE = '1.0.0';
+export const CONTRATO_CORE = '2.0.0';
 
 export type Segmento =
   | 'gobierno' | 'empresa' | 'pyme' | 'institucion_educativa';
@@ -49,6 +49,7 @@ export const ETAPAS_METODO: Record<EtapaMetodo, string> = {
 
 export interface Cuenta {
   id: string;
+  orgId: string;
   nombre: string;
   dominio: string | null;
   segmento: Segmento;
@@ -62,6 +63,7 @@ export interface Cuenta {
 
 export interface Contacto {
   id: string;
+  orgId: string;
   cuentaId: string;
   nombre: string;
   cargo: string | null;
@@ -72,6 +74,7 @@ export interface Contacto {
 
 export interface OportunidadCore {
   id: string;
+  orgId: string;
   cuentaId: string;
   contactoId: string | null;
   titulo: string;
@@ -90,6 +93,7 @@ export interface OportunidadCore {
 
 export interface Aprobacion {
   id: string;
+  orgId: string;
   tareaId: string | null;
   asunto: string;
   detalle: string | null;
@@ -102,6 +106,7 @@ export interface Aprobacion {
 
 export interface Documento {
   id: string;
+  orgId: string;
   titulo: string;
   tipo: string;
   cuerpo: string | null;
@@ -112,6 +117,7 @@ export interface Documento {
 /** Una fila por ejecución de agente. Es lo que hace auditable el gasto. */
 export interface Ejecucion {
   id: string;
+  orgId: string;
   agente: string;
   tareaId: string | null;
   modelo: string;
@@ -120,13 +126,22 @@ export interface Ejecucion {
   tokensCache: number;
   reintentos: number;
   herramientas: string[];
+  /** Al insertar, el máximo estimado (reserva). Al cerrar, el costo real. */
   costoUsd: number;
   resultado: string | null;
   inicio: string;
   fin: string | null;
 }
 
+/** Tope mensual. Un agente sin presupuesto no puede ejecutar. */
+export interface Presupuesto {
+  orgId: string;
+  agente: string;
+  limiteUsd: number;
+}
+
 export interface GastoAgente {
+  orgId: string;
   agente: string;
   usd: number;
   ejecuciones: number;
