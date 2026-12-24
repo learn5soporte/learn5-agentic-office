@@ -408,7 +408,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['cuentas','contactos','oportunidades','tareas',
-                           'documentos','ejecuciones']
+                           'documentos']
   loop
     execute format(
       'create policy "%1$s: lee quien es miembro" on core.%1$s
@@ -424,6 +424,15 @@ begin
          with check (org_id = core.org_actual() and core.puede_operar());', t);
   end loop;
 end $$;
+
+-- Quien opera reserva gasto, pero no cierra ejecuciones: si pudiera, declararía
+-- costo cero y recuperaría el presupuesto. El cierre es del servidor que llamó
+-- al modelo, que es quien conoce el costo real.
+create policy "ejecuciones: lee quien es miembro" on core.ejecuciones
+  for select to authenticated using (org_id = core.org_actual());
+create policy "ejecuciones: reserva quien opera" on core.ejecuciones
+  for insert to authenticated
+  with check (org_id = core.org_actual() and core.puede_operar());
 
 -- Los eventos son bitácora: se añaden, no se corrigen.
 create policy "eventos: lee quien es miembro" on core.eventos
@@ -460,9 +469,9 @@ grant usage on schema core to authenticated, service_role;
 grant select on all tables in schema core to authenticated;
 grant insert, update on
   core.cuentas, core.contactos, core.oportunidades, core.tareas,
-  core.aprobaciones, core.documentos, core.ejecuciones, core.presupuestos
+  core.aprobaciones, core.documentos, core.presupuestos
   to authenticated;
-grant insert on core.eventos to authenticated;
+grant insert on core.eventos, core.ejecuciones to authenticated;
 grant execute on function
   core.org_actual(), core.rol_actual(), core.puede_operar(), core.puede_aprobar()
   to authenticated, service_role;
