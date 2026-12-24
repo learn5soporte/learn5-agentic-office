@@ -574,11 +574,8 @@ begin
   end loop;
 end $$;
 
--- 0001 deja que quien opera edite tareas y ejecuciones. Las del orquestador no:
--- cerrar a mano una ejecución con costo cero burlaría el presupuesto.
-create policy "ejecuciones: las del orquestador las cierra él" on core.ejecuciones
-  as restrictive for update to authenticated using (not exists (
-    select 1 from core.orq_pasos p where p.ejecucion_id = ejecuciones.id));
+-- 0001 deja que quien opera mueva tareas. Las del orquestador, no: su estado
+-- es el reflejo de orq_pasos.
 create policy "tareas: las del orquestador las mueve él" on core.tareas
   as restrictive for update to authenticated using (not exists (
     select 1 from core.orq_pasos p where p.tarea_id = tareas.id));

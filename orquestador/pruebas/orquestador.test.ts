@@ -330,8 +330,8 @@ describe('permisos', () => {
     const flujo = await org.lanzar([paso()]);
     await org.almacen.tomar();
     for (const quien of ['proponente', 'persona', 'despachador'] as const) {
-      expect(await org.como(quien,
-        'update core.ejecuciones set fin = now(), costo_usd = 0 returning id')).toEqual([]);
+      await expect(org.como(quien, 'update core.ejecuciones set fin = now(), costo_usd = 0'))
+        .rejects.toThrow('permission denied');
       expect(await org.como(quien,
         "update core.tareas set estado = 'completed' returning id")).toEqual([]);
     }
