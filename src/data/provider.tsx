@@ -4,6 +4,17 @@ import { crearAdaptadorDemo } from './demo';
 import { crearAdaptadorReal } from './real';
 import type { EstadoTarea, Instantanea, Modo, Tarea } from '../domain/types';
 
+/* Resultado explícito de una escritura.
+
+   Antes, el proveedor capturaba el rechazo del adaptador y resolvía la promesa
+   igual que en el caso de éxito. Quien llamaba no tenía forma de distinguir
+   una cosa de la otra, y el formulario confirmaba «Tarea creada» mientras el
+   aviso global decía que había fallado. Devolver el resultado es lo que
+   permite a cada pantalla decidir qué hacer; es contrato, no detalle. */
+export type ResultadoEscritura =
+  | { ok: true }
+  | { ok: false; mensaje: string };
+
 interface Ctx {
   modo: Modo;
   setModo: (m: Modo) => void;
@@ -15,9 +26,9 @@ interface Ctx {
   fallo: string | null;
   reintentar: () => void;
   escribible: boolean;
-  crearTarea: (t: Omit<Tarea, 'id' | 'creada' | 'estado'>) => Promise<void>;
-  moverTarea: (id: string, e: EstadoTarea) => Promise<void>;
-  resolverAprobacion: (id: string, d: 'aprobada' | 'rechazada') => Promise<void>;
+  crearTarea: (t: Omit<Tarea, 'id' | 'creada' | 'estado'>) => Promise<ResultadoEscritura>;
+  moverTarea: (id: string, e: EstadoTarea) => Promise<ResultadoEscritura>;
+  resolverAprobacion: (id: string, d: 'aprobada' | 'rechazada') => Promise<ResultadoEscritura>;
 }
 
 const DatosCtx = createContext<Ctx | null>(null);
@@ -42,7 +53,12 @@ function leerModo(): Modo {
   try { return localStorage.getItem(CLAVE) === 'real' ? 'real' : 'demo'; } catch { return 'demo'; }
 }
 
-export function ProveedorDatos({ children }: { children: React.ReactNode }) {
+/* `fabrica` existe para poder probar el proveedor en su frontera real: un
+   adaptador cuyo `crearTarea` rechaza, con el proveedor de React de verdad.
+   Simular `useDatos` escondería justamente el error que se quiere evitar. */
+export function ProveedorDatos(
+  { children, fabrica }: { children: React.ReactNode; fabrica?: (m: Modo) => Adaptador },
+) {
   const [modo, setModoEstado] = useState<Modo>(leerModo);
   const [datos, setDatos] = useState<Instantanea | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -55,8 +71,8 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
   }, [reducido]);
 
   const adaptador: Adaptador = useMemo(
-    () => (modo === 'demo' ? crearAdaptadorDemo() : crearAdaptadorReal()),
-    [modo],
+    () => (fabrica ? fabrica(modo) : modo === 'demo' ? crearAdaptadorDemo() : crearAdaptadorReal()),
+    [modo, fabrica],
   );
 
   useEffect(() => {
@@ -102,13 +118,21 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
 
   /* Una escritura que falla no puede quedarse en silencio: el operador tiene
      que saber que su cambio no se guardó. */
-  const escribir = async (accion: () => Promise<unknown>, siFalla: string) => {
+  const escribir = async (
+    accion: () => Promise<unknown>,
+    siFalla: string,
+  ): Promise<ResultadoEscritura> => {
     try {
       setFallo(null);
       await accion();
+      /* Solo se refresca y se declara éxito DESPUÉS de que el adaptador
+         resuelva. */
       refrescar();
+      return { ok: true };
     } catch (e) {
-      setFallo(mensaje(e, siFalla));
+      const texto = mensaje(e, siFalla);
+      setFallo(texto);
+      return { ok: false, mensaje: texto };
     }
   };
 

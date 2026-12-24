@@ -13,6 +13,10 @@ export function SolicitudTrabajo({ slug }: { slug: Slug }) {
   const [vence, setVence] = useState('');
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
+  /* Guarda contra el doble clic. Acota el envío repetido desde la interfaz;
+     no sustituye la idempotencia del servidor, que es la que de verdad
+     protege ante una respuesta perdida. */
+  const [enviando, setEnviando] = useState(false);
 
   if (!escribible) {
     return (
@@ -27,13 +31,29 @@ export function SolicitudTrabajo({ slug }: { slug: Slug }) {
     setError(''); setOk('');
     if (titulo.trim().length < 4) { setError('Escribe un título de al menos 4 caracteres.'); return; }
     if (criterio.trim().length < 4) { setError('Define el criterio de aceptación: sin él no se puede cerrar la tarea.'); return; }
-    await crearTarea({
-      departamento: slug, titulo: titulo.trim(), objetivo: objetivo.trim(),
-      criterioAceptacion: criterio.trim(), prioridad: 'media',
-      responsable: responsable.trim() || 'Sin asignar', vence: vence || null,
-    });
-    setTitulo(''); setObjetivo(''); setCriterio(''); setVence('');
-    setOk('Tarea creada en la columna «En cola».');
+    if (enviando) return;
+
+    setEnviando(true);
+    try {
+      const resultado = await crearTarea({
+        departamento: slug, titulo: titulo.trim(), objetivo: objetivo.trim(),
+        criterioAceptacion: criterio.trim(), prioridad: 'media',
+        responsable: responsable.trim() || 'Sin asignar', vence: vence || null,
+      });
+
+      if (!resultado.ok) {
+        /* No se limpia nada: el operador conserva lo que escribió y puede
+           reintentar sin volver a teclearlo. Y no se afirma que la tarea no
+           exista: si la respuesta se perdió, pudo haberse creado. */
+        setError(`${resultado.mensaje} Revisa antes de reintentar: puede haberse guardado.`);
+        return;
+      }
+
+      setTitulo(''); setObjetivo(''); setCriterio(''); setVence('');
+      setOk('Tarea creada en la columna «En cola».');
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -62,7 +82,11 @@ export function SolicitudTrabajo({ slug }: { slug: Slug }) {
       </div>
       {error && <p style={{ margin: 0, color: 'var(--alert)', fontSize: 13 }} role="alert">{error}</p>}
       {ok && <p style={{ margin: 0, color: 'var(--ok)', fontSize: 13 }} role="status">{ok}</p>}
-      <div><button type="submit" className="mini p" style={{ padding: '9px 16px' }}>Crear tarea</button></div>
+      <div>
+        <button type="submit" className="mini p" style={{ padding: '9px 16px' }} disabled={enviando}>
+          {enviando ? 'Creando…' : 'Crear tarea'}
+        </button>
+      </div>
     </form>
   );
 }
