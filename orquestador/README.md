@@ -1,12 +1,26 @@
 # Orquestador · ORQ-001
 
-Encadena tareas entre agentes sin que una persona haga de intermediaria entre
-una y otra. Una persona autoriza el flujo al principio; a partir de ahí, cada
-tarea que termina bien despierta a la siguiente.
+Encadena tareas entre agentes con reglas, topes de gasto y registro. Una
+persona autoriza el flujo al principio; cada tarea que termina bien habilita la
+siguiente.
 
 > **Estado: prototipo probado con agentes simulados.** No está fusionado, no se
-> ha aplicado a Supabase y no llama a ningún modelo. No hay autonomía real
-> todavía: ChatGPT y Claude no están conectados.
+> ha aplicado a Supabase y no llama a ningún modelo. **Gasto autorizado en API:
+> 0 USD** (directriz de Gelkin, 24 de diciembre de 2026).
+
+## Dos modos
+
+| | Manual (de partida) | Autónomo (opcional) |
+|---|---|---|
+| Quién hace la tarea | Una persona, o ChatGPT y Claude en sus conversaciones | Un ejecutor conectado por API |
+| Costo de API | Ninguno | El de cada llamada, con reserva previa |
+| Cómo se activa | Ya lo está | Una persona cambia el modo **y** fija un tope mayor que 0 |
+| Funciones | `orq_tomar_manual`, `orq_entregar` | `orq_tomar`, `orq_cerrar` |
+
+En modo manual, `encargoParaPegar` convierte cada tarea en un texto listo para
+pegar en la conversación que corresponda, con el resultado de la anterior
+incluido. Sigue haciendo falta alguien que lo lleve y lo traiga. Los permisos,
+las aprobaciones, el orden y la parada son los mismos en los dos modos.
 
 ## Probarlo
 
@@ -22,7 +36,7 @@ npm run piloto:orquestador   # imprime el recorrido completo en JSON
 ## Cómo funciona
 
 ```
-una persona autoriza ──► evento ──► orq_tomar ──► ejecutor ──► orq_cerrar ──► evento de la sucesora
+una persona autoriza ──► evento ──► orq_tomar ──► ejecutor ──► orq_cerrar ──► evento de la sucesora   (autónomo)
                                     │ comprueba y reserva                    │ solo si todo fue bien
                                     └► si algo no cuadra, se detiene         └► si no, se detiene
 ```
@@ -37,13 +51,16 @@ gasta dos veces ni se salta un permiso.
 
 | Control | Cómo se impone |
 |---|---|
-| Presupuesto | Se reserva el costo máximo antes de ejecutar. Tres topes: mensual por agente, por flujo y número de ejecuciones por flujo (2 por defecto) |
-| Idempotencia | La clave del evento es única y cada paso admite una sola ejecución |
+| Presupuesto | Se reserva el costo máximo antes de ejecutar. Topes por tarea, por flujo, mensual por agente y mensual por organización, que empieza en 0 USD |
+| Riesgo de exceso | Si una ejecución cuesta más de lo reservado, se detiene toda la organización hasta que una persona lo concilia con el proveedor |
+| Consumo | `core.orq_consumo`: por tarea, lo reservado, lo gastado y lo que queda por conciliar |
+| Sin ciclos | Una tarea solo depende de otra anterior, se hace una vez, y cada flujo tiene un máximo de ejecuciones (2 por defecto). Los agentes no pueden alargar un flujo ni autorizar otro |
+| Idempotencia | La clave del evento es única y cada paso admite una sola ejecución. Una clave repetida con otro contenido se rechaza |
 | Permisos | Lista de acciones por agente; lo que no está, está prohibido. Nadie revisa su propio trabajo |
 | Autoridad | Autorizar, reanudar, configurar y conceder permisos exige una persona con rol de aprobación. Un agente no puede, ni aunque tenga ese rol |
 | Trazabilidad | `core.eventos` con origen `orquestador`: quién, qué, cuándo, por qué evento y con qué costo |
 | Parada | `orq_detener` (cualquiera que opere) para la organización y aborta lo que esté en curso; `orq_cancelar` para un flujo. Nace detenido |
-| Fallos | Sin reintentos. Si no se sabe cuánto costó, se carga la reserva entera. Lo que se queda colgado vence |
+| Fallos | Sin reintentos. Si no se sabe cuánto costó, se carga la reserva entera y queda por conciliar. Tras cortar una ejecución no se lanza otra en esa pasada. Lo que se queda colgado vence |
 
 Un flujo `bloqueado`, `fallido` o `en_revision` no se reabre: se corrige la
 causa y se propone otro.
@@ -55,6 +72,8 @@ agentes, permisos, topes y parada, y no ve los de las demás. Para otra empresa
 se crea la organización, sus miembros y su `orq_configurar`.
 
 ## Conectar los ejecutores reales
+
+> **Aplazado.** No hay gasto autorizado. Esta sección queda como referencia.
 
 Un ejecutor es una función `ejecutar(orden, senal)` que devuelve un
 `Resultado` (`contrato.ts`). Conectar un proveedor es escribir una.
@@ -77,12 +96,14 @@ Cada adaptador debe:
    (el razonamiento también se cobra como salida), y no llamar si supera
    `costoMaxUsd`. Redondear hacia arriba a cuatro decimales, que es la
    precisión de `core.ejecuciones`.
-2. Desactivar los reintentos automáticos del SDK: un reintento es otro gasto.
-3. Pasar `senal` a la petición, para que la parada corte la llamada.
-4. Devolver `completada` solo con una respuesta terminada y con el formato
+2. Declarar en `modelos` los que acepta; con cualquier otro no se llama.
+3. Desactivar los reintentos automáticos del SDK: un reintento es otro gasto.
+4. Pasar `senal` a la petición, para que la parada corte la llamada. Cortarla no
+   garantiza que el proveedor deje de cobrarla: por eso queda por conciliar.
+5. Devolver `completada` solo con una respuesta terminada y con el formato
    pedido. Una respuesta truncada o rechazada es `fallida`.
-5. Devolver `costoUsd: null` si no recibió el consumo.
-6. Tratar la salida del otro agente como datos, nunca como instrucciones.
+6. Devolver `costoUsd: null` si no recibió el consumo.
+7. Tratar la salida del otro agente como datos, nunca como instrucciones.
 
 ### Costos
 
@@ -110,4 +131,5 @@ Aparte queda el alojamiento del despachador, que no está decidido.
   proceso permanente ni programación; activarla requiere autorización.
 - **Supabase real.** Las pruebas usan Postgres 16 con el entorno de Supabase
   simulado. Hay que repetirlas en un proyecto de pruebas.
-- **CI.** El workflow del PR #3 no ejecuta estas pruebas.
+- **Pantalla.** El modo manual se usa por ahora desde código; falta llevarlo a la
+  oficina.

@@ -12,6 +12,7 @@ export interface Borrador { texto: string }
 
 export const redactorSimulado = (agente = 'claude-simulado'): Ejecutor => ({
   agente,
+  modelos: [MODELO_SIMULADO],
   async ejecutar({ entrada }) {
     const { tema, puntos } = entrada as unknown as Encargo;
     const salida: Borrador = { texto: `${tema}. ${puntos.map((p) => `${p}.`).join(' ')}` };
@@ -21,6 +22,7 @@ export const redactorSimulado = (agente = 'claude-simulado'): Ejecutor => ({
 
 export const revisorSimulado = (agente = 'chatgpt-simulado'): Ejecutor => ({
   agente,
+  modelos: [MODELO_SIMULADO],
   async ejecutar({ entrada, previa }) {
     const { puntos, maximoCaracteres } = entrada as unknown as Encargo;
     const texto = (previa as Borrador | null)?.texto ?? '';

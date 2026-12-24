@@ -1,0 +1,39 @@
+name: Orquestador y esquema
+
+# Solo pruebas, contra un Postgres desechable del propio ejecutor. No publica,
+# no usa secretos y no se conecta a ninguna base.
+on:
+  pull_request:
+    paths:
+      - 'orquestador/**'
+      - 'supabase/**'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - '.github/workflows/orquestador.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orquestador-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  probar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash supabase/tests/probar.sh
+      - run: npm run test:orquestador
+      - run: npm test
+      - run: npm run build

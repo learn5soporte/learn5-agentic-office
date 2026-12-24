@@ -3,7 +3,8 @@
 
 /** Lo que recibe un ejecutor. El gasto máximo ya está reservado. */
 export interface Orden {
-  ejecucionId: string;
+  /** `null` en modo manual: no hay ejecución que cobrar. */
+  ejecucionId: string | null;
   flujoId: string;
   tareaId: string;
   agente: string;
@@ -26,7 +27,7 @@ export type EstadoResultado = 'completada' | 'revision' | 'fallida';
 export interface Resultado {
   estado: EstadoResultado;
   salida: unknown;
-  /** `null` si no se sabe: se carga la reserva entera. */
+  /** `null` si no se sabe: se carga la reserva y queda por conciliar. */
   costoUsd: number | null;
   uso?: Uso;
   /** Por qué falla o por qué pide revisión. */
@@ -37,6 +38,8 @@ export interface Resultado {
     Debe acotar su propio consumo a `costoMaxUsd` y atender a `senal`. */
 export interface Ejecutor {
   agente: string;
+  /** Los únicos modelos que acepta. */
+  modelos: string[];
   ejecutar(orden: Orden, senal: AbortSignal): Promise<Resultado>;
 }
 
@@ -44,7 +47,7 @@ export type Toma =
   | { tipo: 'vacio' }
   | { tipo: 'detenido'; motivo: string | null }
   | { tipo: 'omitido'; clave: string; motivo: string }
-  | { tipo: 'ejecutar'; orden: Orden };
+  | { tipo: 'ejecutar'; orden: Orden & { ejecucionId: string } };
 
 /** Las cuatro operaciones que el despachador necesita de la base. */
 export interface Almacen {

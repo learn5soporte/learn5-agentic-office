@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { Almacen, Resultado, Toma } from './contrato';
+import type { Almacen, EstadoResultado, Orden, Resultado, Toma } from './contrato';
 
 /* Llama a las funciones core.orq_* como un miembro concreto, con el rol
    `authenticated` y las políticas RLS activas. Nunca como service_role, que
@@ -24,6 +24,30 @@ export async function comoMiembro<T = unknown>(
   }
 }
 
+const aOrden = (r: any): Orden => ({
+  ejecucionId: r.ejecucion_id, flujoId: r.flujo_id, tareaId: r.tarea_id,
+  agente: r.agente, accion: r.accion, modelo: r.modelo,
+  entrada: r.entrada, previa: r.previa, costoMaxUsd: Number(r.costo_max_usd),
+});
+
+/* Modo manual: una persona, o un agente en su propia conversación, toma la
+   tarea y entrega el resultado. No interviene ninguna API. */
+export async function tomarManual(
+  pool: Pool, usuarioId: string, tareaId: string,
+): Promise<{ orden: Orden } | { motivo: string | null }> {
+  const [{ r }] = await comoMiembro<{ r: any }>(
+    pool, usuarioId, 'select core.orq_tomar_manual($1) as r', [tareaId]);
+  return r.tipo === 'ejecutar' ? { orden: aOrden(r) } : { motivo: r.motivo };
+}
+
+export async function entregarManual(
+  pool: Pool, usuarioId: string, tareaId: string,
+  resultado: { estado: EstadoResultado; salida: unknown; motivo?: string },
+): Promise<void> {
+  await comoMiembro(pool, usuarioId, 'select core.orq_entregar($1, $2, $3, $4)',
+    [tareaId, resultado.estado, JSON.stringify(resultado.salida ?? null), resultado.motivo ?? null]);
+}
+
 export class AlmacenPostgres implements Almacen {
   constructor(private pool: Pool, private despachadorId: string) {}
 
@@ -35,14 +59,7 @@ export class AlmacenPostgres implements Almacen {
   async tomar(): Promise<Toma> {
     const r = await this.llamar<any>('select core.orq_tomar() as r');
     if (r.tipo !== 'ejecutar') return r;
-    return {
-      tipo: 'ejecutar',
-      orden: {
-        ejecucionId: r.ejecucion_id, flujoId: r.flujo_id, tareaId: r.tarea_id,
-        agente: r.agente, accion: r.accion, modelo: r.modelo,
-        entrada: r.entrada, previa: r.previa, costoMaxUsd: Number(r.costo_max_usd),
-      },
-    };
+    return { tipo: 'ejecutar', orden: { ...aOrden(r), ejecucionId: r.ejecucion_id } };
   }
 
   debeParar(ejecucionId: string) {

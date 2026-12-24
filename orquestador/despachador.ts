@@ -11,8 +11,10 @@ export interface Resumen {
   ejecutadas: { ejecucionId: string; agente: string; accion: string; estado: Resultado['estado'] }[];
   omitidos: { clave: string; motivo: string }[];
   vencidas: number;
-  /** Presente si la organización está detenida. */
+  /** Presente si la organización está detenida o en modo manual. */
   detenido?: { motivo: string | null };
+  /** Presente si se cortó una ejecución: no se lanza ninguna más. */
+  interrumpido?: string;
 }
 
 /* Procesa los eventos pendientes y termina. No es un proceso permanente: quien
@@ -37,23 +39,29 @@ export async function drenar(
     }
     const { orden } = toma;
     const ejecutor = porAgente.get(orden.agente);
-    const resultado: Resultado = ejecutor
+    const { resultado, cortada }: Desenlace = ejecutor?.modelos.includes(orden.modelo)
       ? await ejecutarVigilado(almacen, ejecutor, orden, limiteMs, vigilarMs)
-      : fallo(`No hay ejecutor para ${orden.agente}.`, 0);
+      : { resultado: fallo(`No hay ejecutor de ${orden.agente} para el modelo ${orden.modelo}.`, 0) };
     await almacen.cerrar(orden.ejecucionId, resultado);
     resumen.ejecutadas.push({
       ejecucionId: orden.ejecucionId, agente: orden.agente,
       accion: orden.accion, estado: resultado.estado,
     });
+    // Cortar la espera no garantiza que el proveedor deje de cobrar. Mientras
+    // no se sepa, no se gasta más en esta pasada.
+    if (cortada) return { ...resumen, interrumpido: resultado.motivo };
   }
 }
+
+interface Desenlace { resultado: Resultado; cortada?: boolean }
 
 const fallo = (motivo: string, costoUsd: number | null): Resultado =>
   ({ estado: 'fallida', salida: null, costoUsd, motivo });
 
 async function ejecutarVigilado(
-  almacen: Almacen, ejecutor: Ejecutor, orden: Orden, limiteMs: number, vigilarMs: number,
-): Promise<Resultado> {
+  almacen: Almacen, ejecutor: Ejecutor, orden: Orden & { ejecucionId: string },
+  limiteMs: number, vigilarMs: number,
+): Promise<Desenlace> {
   const control = new AbortController();
   const abortada = new Promise<never>((_, rechazar) => {
     control.signal.addEventListener('abort', () => rechazar(control.signal.reason));
@@ -71,10 +79,13 @@ async function ejecutarVigilado(
   try {
     // La carrera cubre al ejecutor que ignora la señal.
     const resultado = await Promise.race([ejecutor.ejecutar(orden, control.signal), abortada]);
-    return validar(resultado);
+    return { resultado: validar(resultado) };
   } catch (error) {
     // Costo desconocido: el modelo pudo llegar a responder.
-    return fallo(error instanceof Error ? error.message : String(error), null);
+    return {
+      resultado: fallo(error instanceof Error ? error.message : String(error), null),
+      cortada: control.signal.aborted,
+    };
   } finally {
     clearTimeout(limite);
     clearInterval(vigia);

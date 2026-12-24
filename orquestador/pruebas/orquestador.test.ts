@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Ejecutor } from '../contrato';
+import { entregarManual, tomarManual } from '../almacen-postgres';
 import { drenar } from '../despachador';
-import { COSTO_SIMULADO_USD, redactorSimulado, revisorSimulado } from '../ejecutores/simulados';
+import { encargoParaPegar } from '../encargo';
+import { COSTO_SIMULADO_USD, MODELO_SIMULADO, redactorSimulado, revisorSimulado } from '../ejecutores/simulados';
 import {
   AGENTES, crearOrganizacion, levantarBase, paso, revision, type Base, type Organizacion,
 } from './entorno';
@@ -14,7 +16,9 @@ beforeAll(async () => { base = await levantarBase(); }, 60_000);
 afterAll(() => base?.cerrar());
 beforeEach(async () => { org = await crearOrganizacion(base.pool); });
 
-const redactorQue = (ejecutar: Ejecutor['ejecutar']): Ejecutor => ({ agente: AGENTES.redactor, ejecutar });
+const redactorQue = (ejecutar: Ejecutor['ejecutar']): Ejecutor => ({
+  agente: AGENTES.redactor, modelos: [MODELO_SIMULADO], ejecutar,
+});
 
 describe('cadena de dos agentes', () => {
   it('ejecuta y revisa sin intervención humana entre tareas', async () => {
@@ -90,6 +94,19 @@ describe('idempotencia', () => {
     expect(await org.como('lector', 'select id from core.tareas')).toHaveLength(1);
   });
 
+  it('una clave repetida con otro contenido se rechaza', async () => {
+    const flujo = await org.proponer([paso(), revision()], { clave: 'k' });
+    await expect(org.proponer([paso({ titulo: 'Otro' }), revision()], { clave: 'k' }))
+      .rejects.toThrow('otro contenido');
+    await expect(org.proponer([paso(), revision()], { clave: 'k', presupuesto: 0.09 }))
+      .rejects.toThrow('otro contenido');
+    const [a, b] = (await org.estado(flujo)).pasos;
+    const publicar = (tarea: string) =>
+      org.como('proponente', "select core.orq_publicar('e', $1)", [tarea]);
+    await publicar(a.tarea_id);
+    await expect(publicar(b.tarea_id)).rejects.toThrow('ya se usó para otra tarea');
+  });
+
   it('un evento adelantado no salta la dependencia ni rompe la cadena', async () => {
     const flujo = await org.proponer([paso(), revision()]);
     const { tarea_id } = (await org.estado(flujo)).pasos[1];
@@ -136,9 +153,33 @@ describe('fallos', () => {
     expect(await org.estado(flujo)).toMatchObject({ flujo: 'fallido', ejecuciones: 1 });
   });
 
-  it('sin ejecutor registrado falla sin costo', async () => {
-    const flujo = await org.lanzar([paso()]);
-    await drenar(org.almacen, []);
+  it('tras un corte no hay más llamadas, ni en esa pasada ni por el resultado tardío', async () => {
+    const lento = await org.lanzar([paso(), revision()]);
+    const otro = await org.lanzar([paso()]);
+    let llamadas = 0;
+    let terminar = () => {};
+    const tardio = redactorQue((orden, senal) => {
+      llamadas += 1;
+      return new Promise((resolver) => {
+        terminar = () => resolver(redactorSimulado().ejecutar(orden, senal));
+      });
+    });
+    const resumen = await drenar(org.almacen, [tardio, revisorSimulado()], { limiteMs: 50 });
+    expect(resumen.interrumpido).toContain('tiempo máximo');
+    terminar();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(llamadas).toBe(1);
+    expect((await org.estado(lento)).estados).toEqual(['failed', 'queued']);
+    expect((await org.estado(otro)).estados).toEqual(['queued']);
+    expect((await org.consumo())[0]).toMatchObject({ costo: 0.01, por_conciliar: true });
+  });
+
+  it.each([
+    ['sin ejecutor registrado', {}, []],
+    ['con un modelo que el ejecutor no admite', { modelo: 'otro' }, EJECUTORES],
+  ])('%s falla sin costo', async (_, cambios, ejecutores) => {
+    const flujo = await org.lanzar([paso(cambios)]);
+    await drenar(org.almacen, ejecutores);
     expect((await org.estado(flujo)).flujo).toBe('fallido');
     expect((await org.ejecuciones())[0].costo).toBe(0);
   });
@@ -161,6 +202,42 @@ describe('presupuesto', () => {
     await drenar(org.almacen, EJECUTORES);
     expect((await org.estado(flujo)).motivo).toContain('no tiene presupuesto');
     expect(await org.ejecuciones()).toHaveLength(0);
+  });
+
+  it('no supera el tope de la organización, ni con agentes distintos a la vez', async () => {
+    await org.como('persona', 'select core.orq_configurar($1, 2, 0.01)', [org.usuarios.despachador]);
+    const reservar = (agente: string) => org.como('proponente',
+      "insert into core.ejecuciones (agente, modelo, costo_usd) values ($1, 'm', 0.006)", [agente]);
+    const intentos = await Promise.allSettled(
+      [AGENTES.redactor, AGENTES.revisor, AGENTES.redactor, AGENTES.revisor].map(reservar));
+    expect(intentos.filter((i) => i.status === 'fulfilled')).toHaveLength(1);
+    const flujo = await org.lanzar([paso()]);
+    await drenar(org.almacen, EJECUTORES);
+    expect((await org.estado(flujo)).motivo).toContain('tope mensual de la organización');
+  });
+
+  it('un costo superior a la reserva detiene la organización hasta que se concilia', async () => {
+    const caro = redactorQue(async () => ({ estado: 'completada', salida: {}, costoUsd: 0.05 }));
+    const flujo = await org.lanzar([paso(), revision()], { presupuesto: 1 });
+    const otro = await org.lanzar([paso()]);
+    const resumen = await drenar(org.almacen, [caro, revisorSimulado()]);
+    expect(resumen.detenido?.motivo).toContain('más de lo reservado');
+    expect(await org.estado(flujo)).toMatchObject(
+      { flujo: 'en_revision', ejecuciones: 1, estados: ['review', 'queued'] });
+    expect((await org.estado(otro)).estados).toEqual(['queued']);
+    const [ejecucion] = await org.ejecuciones();
+    expect(ejecucion).toMatchObject({ resultado: 'excedida', costo: 0.05 });
+
+    const reanudar = () => org.como('persona', 'select core.orq_reanudar()');
+    const conciliar = (quien: 'persona' | 'despachador') => org.como(quien,
+      `select core.orq_conciliar(ejecucion_id, 0.05, 'factura revisada')
+       from core.orq_pasos where por_conciliar`);
+    await expect(reanudar()).rejects.toThrow('concílialas');
+    await expect(conciliar('despachador')).rejects.toThrow('Solo una persona');
+    await conciliar('persona');
+    await reanudar();
+    await drenar(org.almacen, EJECUTORES);
+    expect((await org.estado(otro)).flujo).toBe('completado');
   });
 
   it('suma el gasto real anterior al tope del flujo', async () => {
@@ -212,6 +289,73 @@ describe('aprobación humana', () => {
   });
 });
 
+describe('modo manual', () => {
+  beforeEach(async () => { org = await crearOrganizacion(base.pool, 'manual'); });
+  const tareas = async (flujo: string) => (await org.estado(flujo)).pasos.map((p) => p.tarea_id as string);
+  const tomar = (tarea: string) => tomarManual(base.pool, org.usuarios.persona, tarea);
+  const entregar = (tarea: string, quien = org.usuarios.persona) =>
+    entregarManual(base.pool, quien, tarea, { estado: 'completada', salida: { texto: 'hecho a mano' } });
+
+  it('es el de partida: el autónomo no ejecuta y el tope es 0', async () => {
+    const [control] = await org.como('lector',
+      'select modo, limite_mes_usd::float as limite from core.orq_control');
+    expect(control).toEqual({ modo: 'manual', limite: 0 });
+    await expect(org.como('persona', "select core.orq_cambiar_modo('autonomo')")).rejects.toThrow('check');
+
+    // Incluso activado, con un tope de 0 no se ejecuta nada.
+    await org.como('persona', 'select core.orq_configurar($1)', [org.usuarios.despachador]);
+    const flujo = await org.lanzar([paso()]);
+    expect((await drenar(org.almacen, EJECUTORES)).detenido?.motivo).toBe('El modo autónomo está desactivado.');
+    await org.como('persona', "select core.orq_cambiar_modo('autonomo')");
+    await drenar(org.almacen, EJECUTORES);
+    expect((await org.estado(flujo)).motivo).toContain('tope mensual de la organización');
+    expect(await org.ejecuciones()).toHaveLength(0);
+  });
+
+  it('completa el flujo sin ejecuciones de pago y pasa el trabajo de una tarea a otra', async () => {
+    const flujo = await org.lanzar([paso(), revision()]);
+    const [una, dos] = await tareas(flujo);
+    expect(await tomar(dos)).toEqual({ motivo: 'La tarea de la que depende no está completada.' });
+    expect(await tomar(una)).toHaveProperty('orden');
+    await entregar(una);
+    const toma = await tomar(dos);
+    if (!('orden' in toma)) throw new Error('se esperaba una orden');
+    expect(encargoParaPegar(toma.orden)).toContain('hecho a mano');
+    await entregar(dos);
+    expect((await org.estado(flujo)).flujo).toBe('completado');
+    expect(await org.ejecuciones()).toHaveLength(0);
+    expect((await org.consumo()).map((c) => [c.modo, c.costo])).toEqual([['manual', 0], ['manual', 0]]);
+  });
+
+  it('una tarea la toma uno, la entrega quien la tomó, y una vez', async () => {
+    const [una] = await tareas(await org.lanzar([paso()]));
+    const tomas = await Promise.all([tomar(una), tomar(una), tomar(una)]);
+    expect(tomas.filter((t) => 'orden' in t)).toHaveLength(1);
+    await expect(entregar(una, org.usuarios.proponente)).rejects.toThrow('No tienes esa tarea');
+    await entregar(una);
+    await expect(entregar(una)).rejects.toThrow('No tienes esa tarea');
+  });
+
+  it('respeta la parada, los permisos, las aprobaciones y el máximo de pasos', async () => {
+    const [una] = await tareas(await org.lanzar([paso()]));
+    await org.como('persona', "select core.orq_detener('pausa')");
+    expect(await tomar(una)).toEqual({ motivo: 'pausa' });
+    await org.como('persona', 'select core.orq_reanudar()');
+    const casos: [Parameters<typeof paso>[0], string][] = [
+      [{ agente: 'desconocido' }, 'no tiene permiso'],
+      [{ requiere_aprobacion: true }, 'Espera aprobación humana'],
+    ];
+    for (const [cambios, motivo] of casos) {
+      const [tarea] = await tareas(await org.lanzar([paso(cambios)]));
+      expect(await tomar(tarea)).toEqual({ motivo: expect.stringContaining(motivo) });
+    }
+    const largo = await tareas(await org.lanzar(
+      [paso(), revision(), paso({ depende_de: 2 })], { maximo: 3 }));
+    for (const tarea of largo.slice(0, 2)) { await tomar(tarea); await entregar(tarea); }
+    expect(await tomar(largo[2])).toEqual({ motivo: 'El flujo agotó su máximo de ejecuciones.' });
+  });
+});
+
 describe('parada', () => {
   const detener = () => org.como('proponente', "select core.orq_detener('prueba')");
 
@@ -234,6 +378,16 @@ describe('parada', () => {
     await org.como('persona', 'select core.orq_reanudar()');
     await drenar(org.almacen, EJECUTORES);
     expect((await org.estado(flujo)).flujo).toBe('completado');
+  });
+
+  it('volver a modo manual aborta lo que está en curso', async () => {
+    const flujo = await org.lanzar([paso()]);
+    const lento = redactorQue(async () => {
+      await org.como('persona', "select core.orq_cambiar_modo('manual')");
+      return new Promise(() => {});
+    });
+    await drenar(org.almacen, [lento], { vigilarMs: 20 });
+    expect((await org.estado(flujo)).flujo).toBe('fallido');
   });
 
   it('durante una ejecución: la aborta y carga la reserva', async () => {
@@ -289,6 +443,7 @@ describe('permisos', () => {
       for (const [sql, valores] of [
         ['select core.orq_autorizar($1)', [flujo]],
         ['select core.orq_reanudar()', []],
+        ["select core.orq_cambiar_modo('autonomo')", []],
         ['select core.orq_configurar($1, 99)', [org.usuarios.despachador]],
         ["select core.orq_permitir('x', 'y', true)", []],
       ] as [string, unknown[]][]) {

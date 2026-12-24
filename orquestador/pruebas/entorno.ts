@@ -71,8 +71,9 @@ export const revision = (cambios: Partial<Paso> = {}): Paso => paso({
   titulo: 'Revisar', agente: AGENTES.revisor, accion: 'revisar', depende_de: 1, ...cambios,
 });
 
-/** Una organización ficticia nueva, con el orquestador en marcha. */
-export async function crearOrganizacion(pool: pg.Pool) {
+/** Una organización ficticia nueva, en marcha. En modo manual queda con los
+    valores de partida: autónomo desactivado y tope de 0 USD. */
+export async function crearOrganizacion(pool: pg.Pool, modo: 'manual' | 'autonomo' = 'autonomo') {
   const org = randomUUID();
   const usuarios = {
     persona: randomUUID(), despachador: randomUUID(), proponente: randomUUID(),
@@ -98,7 +99,12 @@ export async function crearOrganizacion(pool: pg.Pool) {
   }
   await persona('select core.orq_permitir($1, $2, true)', [AGENTES.redactor, 'redactar']);
   await persona('select core.orq_permitir($1, $2, true)', [AGENTES.revisor, 'revisar']);
-  await persona('select core.orq_configurar($1)', [usuarios.despachador]);
+  if (modo === 'manual') {
+    await persona('select core.orq_configurar()');
+  } else {
+    await persona('select core.orq_configurar($1, 2, 1)', [usuarios.despachador]);
+    await persona("select core.orq_cambiar_modo('autonomo')");
+  }
   await persona('select core.orq_reanudar()');
 
   return {
@@ -132,6 +138,8 @@ export async function crearOrganizacion(pool: pg.Pool) {
     },
     ejecuciones: () => como('lector', `select agente, tarea_id, resultado, fin is not null as cerrada,
       costo_usd::float as costo, inicio, fin from core.ejecuciones order by inicio`),
+    consumo: () => como('lector', `select agente, modo, reserva_usd::float as reserva,
+      costo_usd::float as costo, por_conciliar from core.orq_consumo order by orden`),
     bitacora: () => como('lector', `select actor, entidad, accion, detalle, cuando
       from core.eventos where origen = 'orquestador' order by cuando`),
   };
