@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { HashRouter, Route, Routes } from 'react-router-dom';
+import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ProveedorDatos, useDatos } from './data/provider';
 import { Cabecera } from './app/Cabecera';
 import { Lateral } from './app/Lateral';
 import { PanelActividad } from './app/PanelActividad';
 import { Lobby } from './routes/Lobby';
 import { Departamento } from './routes/Departamento';
+import { Trabajo } from './routes/Trabajo';
 import './styles/tokens.css';
 import './styles/base.css';
 
@@ -21,14 +22,15 @@ function AvisoFallo() {
   );
 }
 
-export default function App() {
+function Oficina() {
   const [menu, setMenu] = useState(false);
+  // El panel lateral enseña datos de demostración: no se mezcla con el trabajo real.
+  const trabajando = useLocation().pathname === '/trabajo';
 
   return (
-    <ProveedorDatos>
-      <HashRouter>
+    <>
         <a className="saltar" href="#principal">Saltar al contenido</a>
-        <div className="shell">
+        <div className={`shell${trabajando ? ' sin-actividad' : ''}`}>
           <Cabecera onMenu={() => setMenu((m) => !m)} />
           <Lateral abierta={menu} cerrar={() => setMenu(false)} />
           <main className="contenido" id="principal">
@@ -36,12 +38,20 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Lobby />} />
               <Route path="/departments/:slug" element={<Departamento />} />
+              <Route path="/trabajo" element={<Trabajo />} />
               <Route path="*" element={<Lobby />} />
             </Routes>
           </main>
-          <PanelActividad />
+          {!trabajando && <PanelActividad />}
         </div>
-      </HashRouter>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ProveedorDatos>
+      <HashRouter><Oficina /></HashRouter>
     </ProveedorDatos>
   );
 }

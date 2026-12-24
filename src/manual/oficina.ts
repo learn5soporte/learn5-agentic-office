@@ -1,0 +1,236 @@
+/* Modo manual de la oficina: lo que la pantalla puede pedir. Cada cambio pasa
+   por las funciones core.orq_* y se guarda antes de darse por hecho. */
+import type { EstadoResultado } from '../../orquestador/contrato';
+import type { Almacenamiento } from './almacenamiento';
+import { AGENTES } from './agentes';
+import { Base } from './base';
+
+const ACCIONES = ['redactar', 'revisar'];
+
+export interface NuevoTrabajo {
+  /** Repetirla con lo mismo no crea otro trabajo. */
+  clave: string;
+  titulo: string;
+  instrucciones: string;
+  departamento: string;
+  redacta: string;
+  /** Nulo si no lo revisa otro agente. */
+  revisa: string | null;
+  correccion?: { version_anterior: string; observaciones: string };
+}
+
+export interface Paso {
+  tarea: string;
+  agente: string;
+  accion: string;
+  estado: string;
+  entrada: Record<string, any>;
+  previa: { texto: string } | null;
+  salida: { texto: string } | null;
+}
+
+export interface Suceso { accion: string; cuando: string; detalle: Record<string, any> }
+
+export interface Trabajo {
+  id: string;
+  clave: string;
+  nombre: string;
+  estado: 'propuesto' | 'activo' | 'completado' | 'en_revision' | 'bloqueado' | 'fallido' | 'cancelado';
+  motivo: string | null;
+  creado: string;
+  departamento: string;
+  pasos: Paso[];
+  historial: Suceso[];
+}
+
+export interface Estado {
+  organizacion: string;
+  modo: string;
+  detenido: boolean;
+  costoUsd: number;
+  trabajos: Trabajo[];
+}
+
+const CONSULTA = `
+  select json_build_object(
+    'organizacion', (select nombre from core.organizaciones),
+    'modo', c.modo, 'detenido', c.detenido,
+    'costoUsd', (select coalesce(sum(costo_usd), 0) from core.orq_consumo),
+    'trabajos', (select coalesce(json_agg(json_build_object(
+      'id', f.id, 'clave', f.clave, 'nombre', f.nombre, 'estado', f.estado, 'motivo', f.motivo, 'creado', f.creado,
+      'departamento', (select t.departamento from core.tareas t join core.orq_pasos p on p.tarea_id = t.id
+        where p.flujo_id = f.id and p.orden = 1),
+      'pasos', (select json_agg(json_build_object(
+          'tarea', p.tarea_id, 'agente', p.agente, 'accion', p.accion, 'estado', p.estado,
+          'entrada', p.entrada, 'salida', p.salida, 'previa', a.salida) order by p.orden)
+        from core.orq_pasos p left join core.orq_pasos a on a.tarea_id = p.depende_de
+        where p.flujo_id = f.id),
+      'historial', (select json_agg(json_build_object(
+          'accion', e.accion, 'cuando', e.cuando, 'detalle', e.detalle) order by e.cuando)
+        from core.eventos e where e.entidad in ('orq_flujo', 'orq_paso') and (e.entidad_id = f.id
+          or e.entidad_id in (select tarea_id from core.orq_pasos where flujo_id = f.id)))
+    ) order by f.creado desc), '[]') from core.orq_flujos f)
+  ) as estado from core.orq_control c`;
+
+export class Oficina {
+  private usuario: string | null = null;
+  private cola: Promise<unknown> = Promise.resolve();
+
+  private constructor(private base: Base, private almacen: Almacenamiento, private copia: string | null) {}
+
+  static async abrir(almacen: Almacenamiento): Promise<Oficina> {
+    const [base, copia] = await Promise.all([Base.abrir(), almacen.leer()]);
+    const oficina = new Oficina(base, almacen, copia);
+    await oficina.cargar(copia);
+    return oficina;
+  }
+
+  get donde() { return this.almacen.donde; }
+
+  /** Nulo si todavía no se ha creado la organización. */
+  leer(): Promise<Estado | null> {
+    return this.enCola(async () => {
+      if (!this.usuario) return null;
+      const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario, CONSULTA);
+      return estado;
+    });
+  }
+
+  /** Trae lo que se haya guardado desde otra pestaña o dispositivo. */
+  actualizar(): Promise<boolean> {
+    return this.enCola(async () => {
+      if (!await this.almacen.cambio()) return false;
+      await this.cargar(await this.almacen.leer());
+      return true;
+    });
+  }
+
+  crear(organizacion: string, persona: string) {
+    return this.cambiar(async () => {
+      if (this.usuario) throw new Error('La oficina ya está creada.');
+      const usuario = crypto.randomUUID();
+      await this.base.administrar(async (tx) => {
+        const { rows: [{ id }] } = await tx.query<{ id: string }>(
+          'insert into core.organizaciones (nombre) values ($1) returning id', [organizacion]);
+        await tx.query('insert into auth.users values ($1)', [usuario]);
+        await tx.query(`insert into core.miembros (usuario_id, org_id, nombre, rol)
+          values ($1, $2, $3, 'aprobacion')`, [usuario, id, persona]);
+      });
+      this.usuario = usuario;
+      // Con los valores de partida: modo manual y tope de 0 USD.
+      await this.pedir('select core.orq_configurar()');
+      for (const { nombre } of AGENTES) {
+        for (const accion of ACCIONES) {
+          await this.pedir('select core.orq_permitir($1, $2, true)', [nombre, accion]);
+        }
+      }
+      await this.pedir('select core.orq_reanudar()');
+    });
+  }
+
+  proponer(t: NuevoTrabajo, autorizar: boolean) {
+    // La base exige una reserva por paso, pero en modo manual nunca se usa.
+    const comun = { departamento: t.departamento, modelo: 'suscripción propia', costo_max_usd: 0.01 };
+    const pasos: unknown[] = [{
+      ...comun, titulo: t.titulo, agente: t.redacta, accion: 'redactar',
+      entrada: { instrucciones: t.instrucciones, ...t.correccion },
+    }];
+    if (t.revisa) {
+      pasos.push({
+        ...comun, titulo: `Revisar: ${t.titulo}`, agente: t.revisa, accion: 'revisar', depende_de: 1,
+        entrada: {
+          instrucciones: 'Comprueba si el resultado cumple el encargo original. Di primero si lo apruebas; si no, enumera los cambios concretos que necesita.',
+          encargo_original: t.instrucciones,
+        },
+      });
+    }
+    return this.cambiar(async () => {
+      const [{ id }] = await this.pedir<{ id: string }>(
+        'select core.orq_proponer($1, $2, $3, $4, $5) as id',
+        [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
+      if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
+    });
+  }
+
+  autorizar(trabajo: string) {
+    return this.cambiar(() => this.pedir('select core.orq_autorizar($1)', [trabajo]));
+  }
+
+  /** Devuelve por qué no se puede empezar, o nulo si ya está en marcha. */
+  empezar(tarea: string): Promise<string | null> {
+    return this.cambiar(async () => {
+      const [{ r }] = await this.pedir<{ r: any }>('select core.orq_tomar_manual($1) as r', [tarea]);
+      if (r.tipo === 'ejecutar') return null;
+      return r.tipo === 'detenido' ? 'La oficina está en pausa. Reanúdala para empezar.' : r.motivo;
+    });
+  }
+
+  entregar(tarea: string, estado: EstadoResultado, texto: string, motivo: string | null) {
+    return this.cambiar(() => this.pedir('select core.orq_entregar($1, $2, $3, $4)',
+      [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]));
+  }
+
+  cancelar(trabajo: string) {
+    return this.cambiar(() => this.pedir('select core.orq_cancelar($1, $2)',
+      [trabajo, 'Cancelado desde la oficina.']));
+  }
+
+  /** Da por cerrado un trabajo que pedía cambios. */
+  archivar(trabajo: string) {
+    return this.cambiar(() => this.pedir(`insert into core.eventos (actor, entidad, entidad_id, accion)
+      values (auth.uid()::text, 'orq_flujo', $1, 'archivar')`, [trabajo]));
+  }
+
+  pausar() {
+    return this.cambiar(() => this.pedir('select core.orq_detener($1)', ['En pausa desde la oficina.']));
+  }
+
+  reanudar() { return this.cambiar(() => this.pedir('select core.orq_reanudar()')); }
+
+  exportar(): Promise<string> { return this.enCola(() => this.base.volcar()); }
+
+  importar(copia: string) {
+    return this.cambiar(async () => {
+      await this.cargar(copia);
+      if (!this.usuario) throw new Error('La copia no tiene ninguna oficina dentro.');
+    });
+  }
+
+  private pedir<T>(consulta: string, valores: unknown[] = []): Promise<T[]> {
+    if (!this.usuario) throw new Error('Primero hay que crear la oficina.');
+    return this.base.como<T>(this.usuario, consulta, valores);
+  }
+
+  private async cargar(copia: string | null) {
+    await this.base.restaurar(copia);
+    this.usuario = await this.base.administrar(async (tx) => (await tx.query<{ usuario_id: string }>(
+      "select usuario_id from core.miembros where rol = 'aprobacion' and not es_agente")).rows[0]?.usuario_id ?? null);
+    this.copia = copia;
+  }
+
+  /** De uno en uno, para que nadie lea ni guarde un cambio a medias. */
+  private enCola<T>(tarea: () => Promise<T>): Promise<T> {
+    const turno = this.cola.then(tarea);
+    this.cola = turno.catch(() => {});
+    return turno;
+  }
+
+  /** Hace el cambio y lo guarda. Si algo falla, todo queda como estaba
+      guardado: la pantalla nunca enseña algo que se perdería al cerrar. */
+  private cambiar<T>(tarea: () => Promise<T>): Promise<T> {
+    return this.enCola(async () => {
+      const guardada = this.copia;
+      try {
+        const resultado = await tarea();
+        const copia = await this.base.volcar();
+        await this.almacen.guardar(copia);
+        this.copia = copia;
+        return resultado;
+      } catch (error) {
+        const actual = await this.almacen.leer().catch(() => guardada);
+        await this.cargar(actual);
+        throw error;
+      }
+    });
+  }
+}
