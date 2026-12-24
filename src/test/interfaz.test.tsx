@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import App from '../App';
+import { cerrarOficina } from '../manual/sesion';
+import { crearAdaptadorDemo } from './datos-ejemplo';
 
 describe('interfaz', () => {
-  /* cada prueba arranca en el Lobby y en modo demo */
+  /* cada prueba arranca en el Lobby, con los datos de ejemplo salvo que diga otra cosa */
   beforeEach(() => {
     cleanup();
     window.location.hash = '#/';
@@ -11,7 +13,7 @@ describe('interfaz', () => {
   });
 
   it('abre en el Lobby con los ocho espacios clicables y accesibles', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(screen.getByRole('heading', { name: /Learn5 Lobby/i })).toBeInTheDocument());
     const salas = document.querySelectorAll('.capa-hotspots .sala');
     expect(salas).toHaveLength(8);
@@ -21,7 +23,7 @@ describe('interfaz', () => {
 
 
   it('compone la escena en capas independientes sobre el render', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8));
     expect(document.querySelector('.capa-arte img')).toBeInTheDocument();
     expect(document.querySelector('.capa-arte img')!.getAttribute('alt')).toMatch(/Sede circular de Learn5/);
@@ -33,29 +35,21 @@ describe('interfaz', () => {
     expect(document.querySelectorAll('.lista-salas li')).toHaveLength(8);
   });
 
-  it('coloca personajes solo donde hay agentes, y anima solo a los que ejecutan', async () => {
+  it('sin encargos, la oficina abre vacía y no ofrece datos de demostración', async () => {
+    cerrarOficina();
     render(<App />);
-    await waitFor(() => expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8));
-    const personas = document.querySelectorAll('.capa-personajes .persona');
-    expect(personas.length).toBeGreaterThan(0);
-    const vivas = document.querySelectorAll('.capa-personajes .persona.viva');
-    vivas.forEach((v) => expect(v.className).toMatch(/working/));
-    expect(document.querySelectorAll('.persona.offline')).toHaveLength(0);
-  });
-
-  it('en modo real la escena no muestra personajes ni cifras', async () => {
-    render(<App />);
-    await waitFor(() => expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8));
-    fireEvent.click(screen.getByRole('button', { name: 'Real' }));
-    await waitFor(() => expect(screen.getByText(/Sin backend conectado/)).toBeInTheDocument());
-    expect(document.querySelectorAll('.capa-personajes .persona')).toHaveLength(0);
-    expect(document.querySelectorAll('.rotulo-flot em.n')).toHaveLength(0);
-    expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8);
-    expect(screen.getByText(/no muestra cifras ni presencia de agentes/)).toBeInTheDocument();
-  });
+    expect(await screen.findByText(/todavía no está creada/, {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(document.querySelectorAll('.sala')).toHaveLength(8);
+    expect(document.querySelectorAll('.persona, .rotulo-flot em, .pastilla:not([aria-disabled] *)')).toHaveLength(0);
+    expect(screen.getByText('Sin actividad registrada.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Demo' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/demostración/i);
+    fireEvent.click(screen.getByRole('link', { name: 'Crear la oficina' }));
+    expect(await screen.findByRole('button', { name: 'Crear oficina' }, { timeout: 10_000 })).toBeInTheDocument();
+  }, 20_000);
 
   it('vincula cada agente con la tarea en la que está', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8));
     fireEvent.click(screen.getByRole('button', { name: /Operations Center —/ }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Operations Center' })).toBeInTheDocument());
@@ -67,7 +61,7 @@ describe('interfaz', () => {
   });
 
   it('usa el logotipo original en la cabecera', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     const logo = await screen.findByAltText('Learn5');
     expect(logo.tagName).toBe('IMG');
     expect(logo.getAttribute('src')).toMatch(/logo-learn5/);
@@ -75,7 +69,7 @@ describe('interfaz', () => {
 
 
   it('usa el personaje 3D del kit, escalado por departamento', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8));
     const personas = Array.from(document.querySelectorAll('.capa-personajes .persona'));
     expect(personas.length).toBeGreaterThan(0);
@@ -95,7 +89,7 @@ describe('interfaz', () => {
   });
 
   it('ofrece el recurso móvil del kit sin cambiar el encuadre', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelector('.capa-arte picture')).toBeInTheDocument());
     const fuente = document.querySelector('.capa-arte source');
     expect(fuente).toBeInTheDocument();
@@ -104,27 +98,14 @@ describe('interfaz', () => {
     expect(document.querySelector('.capa-arte img')!.getAttribute('src')).toMatch(/office-base/);
   });
 
-  it('al pasar a Real no queda en pantalla ningún dato de la demostración', async () => {
-    render(<App />);
-    await waitFor(() => expect(document.querySelectorAll('.capa-personajes .persona').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByRole('button', { name: /^Real$/ }));
-    await waitFor(() => {
-      expect(document.querySelectorAll('.capa-personajes .persona')).toHaveLength(0);
-    });
-    /* ni agentes, ni cifras, ni actividad heredadas del conjunto de demostración */
-    expect(document.body.textContent).not.toMatch(/Conjunto de demostración · 05 dic/);
-    expect(document.body.textContent).not.toMatch(/Calificó 4 cuentas/);
-  });
-
-  it('marca el modo demostración y el método', async () => {
-    render(<App />);
-    await waitFor(() => expect(screen.getAllByText(/Modo demostración/i).length).toBeGreaterThan(0));
-    expect(screen.getByRole('heading', { name: 'Método Learn5' })).toBeInTheDocument();
+  it('muestra el método', async () => {
+    render(<App fabrica={crearAdaptadorDemo} />);
+    expect(await screen.findByRole('heading', { name: 'Método Learn5' })).toBeInTheDocument();
     expect(screen.getByText('Explorar y comprender')).toBeInTheDocument();
   });
 
   it('navega a un departamento desde su sala', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelectorAll('.sala')).toHaveLength(8));
     fireEvent.click(screen.getByRole('button', { name: /Growth Hub —/ }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Growth Hub' })).toBeInTheDocument());
@@ -132,18 +113,8 @@ describe('interfaz', () => {
     expect(window.location.hash).toBe('#/departments/growth');
   });
 
-  it('en modo real no muestra cifras ni actividad inventada', async () => {
-    render(<App />);
-    await waitFor(() => expect(document.querySelectorAll('.sala')).toHaveLength(8));
-    fireEvent.click(screen.getByRole('button', { name: 'Real' }));
-    await waitFor(() => expect(screen.getByText(/Sin backend conectado/)).toBeInTheDocument());
-    expect(screen.getByText(/Sin actividad registrada/)).toBeInTheDocument();
-    expect(document.querySelectorAll('.sala')).toHaveLength(8);
-    fireEvent.click(screen.getByRole('button', { name: 'Demo' }));
-  });
-
   it('crea una tarea desde la solicitud de trabajo', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelectorAll('.sala')).toHaveLength(8));
     fireEvent.click(screen.getByRole('button', { name: /Tech Lab —/ }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Tech Lab' })).toBeInTheDocument());
@@ -156,7 +127,7 @@ describe('interfaz', () => {
   });
 
   it('exige criterio de aceptación', async () => {
-    render(<App />);
+    render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelectorAll('.sala')).toHaveLength(8));
     fireEvent.click(screen.getByRole('button', { name: /Finance Center —/ }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Finance Center' })).toBeInTheDocument());

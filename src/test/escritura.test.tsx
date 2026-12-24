@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Adaptador } from '../data/adaptador';
-import { crearAdaptadorDemo } from '../data/demo';
+import { crearAdaptadorDemo } from './datos-ejemplo';
 import { ProveedorDatos } from '../data/provider';
 import { SolicitudTrabajo } from '../components/SolicitudTrabajo';
 

@@ -11,7 +11,7 @@ import { SolicitudTrabajo } from '../components/SolicitudTrabajo';
 export function Departamento() {
   const { slug = '' } = useParams();
   const dep = porSlug(slug);
-  const { datos, modo, cargando } = useDatos();
+  const { datos, cargando } = useDatos();
   const [pest, setPest] = useState(0);
 
   if (!dep) {
@@ -22,7 +22,7 @@ export function Departamento() {
       </div>
     );
   }
-  if (cargando || !datos) return <p className="aviso">Cargando…</p>;
+  if (!datos) return cargando ? <p className="aviso" role="status">Abriendo la oficina…</p> : null;
 
   const tareas = datos.tareas.filter((t) => t.departamento === dep.slug);
   const agentes = datos.agentes.filter((a) => a.departamento === dep.slug);
@@ -36,8 +36,7 @@ export function Departamento() {
           <p>{dep.rotulo} · {dep.proposito}</p>
         </div>
         <div className="conx">
-          <b>{datos.conexion.conectado ? 'Conectado' : 'Desconectado'}</b><br />
-          {modo === 'demo' ? 'Conjunto de demostración' : 'Sin backend'}
+          <b>{datos.conexion.conectado ? 'En uso' : 'Sin crear'}</b>
         </div>
       </header>
 
@@ -51,9 +50,6 @@ export function Departamento() {
         <div className="titulo-seccion">
           <h2>Indicadores</h2>
           <p>con fuente, fecha y definición</p>
-          <span style={{ marginLeft: 'auto' }} className={`etq-demo${modo === 'real' ? ' etq-real' : ''}`}>
-            {modo === 'demo' ? 'Demostración' : 'Real'}
-          </span>
         </div>
         <RejillaKPI indicadores={kpis} />
       </section>
@@ -68,7 +64,7 @@ export function Departamento() {
 
       <div className="dos-col">
         <section className="tarjeta">
-          <div className="titulo-seccion"><h2>Solicitud de trabajo</h2><p>crear una tarea para este departamento</p></div>
+          <div className="titulo-seccion"><h2>Encargar trabajo</h2><p>para este departamento</p></div>
           <SolicitudTrabajo slug={dep.slug} />
         </section>
 
@@ -76,13 +72,13 @@ export function Departamento() {
           <section className="tarjeta">
             <div className="titulo-seccion"><h2>Agentes</h2><p>{agentes.length} asignados</p></div>
             {agentes.length === 0
-              ? <p className="aviso">Sin agentes asignados.</p>
+              ? <p className="aviso">Ningún agente tiene encargos abiertos aquí.</p>
               : <div className="agentes">{agentes.map((a) => (
                   <TarjetaAgente key={a.id} agente={a} tarea={tareaDeAgente(tareas, a.id)} />
                 ))}</div>}
           </section>
           <section className="tarjeta">
-            <div className="titulo-seccion"><h2>Aprobaciones</h2><p>de este departamento</p></div>
+            <div className="titulo-seccion"><h2>Esperan tu decisión</h2><p>de este departamento</p></div>
             <ColaAprobaciones slug={dep.slug} />
           </section>
         </div>

@@ -72,5 +72,4 @@
   .trabajo .tarjeta { padding: var(--s3); }
   .trabajo h1 { font-size: 22px; }
 }
-/* El conmutador Demo/Real y las alertas son de los datos de demostración. */
-.shell.sin-actividad .cab :is(.modo, .icono-btn .punto) { display: none; }
+

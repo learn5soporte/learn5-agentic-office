@@ -8,14 +8,14 @@ Oficina virtual interna de Learn5. **Sprint 1** (prototipo navegable) +
 **Sprint 1.1** (escena por capas sobre el render) +
 **Sprint 1.2** (integración visual del kit gráfico: render limpio, personajes 3D,
 estados animados y recurso móvil) + **Bloque 0 del Sprint 2** (contrato de datos
-versionado, idempotencia, errores visibles y separación Demo/Real reforzada; sin
+versionado, idempotencia y errores visibles; sin
 infraestructura nueva ni dependencias).
 
-> **Qué es y qué no es.** Es una aplicación React navegable con un conjunto de
-> datos de demostración. **No** está conectada a ningún sistema de Learn5: no hay
-> backend, ni CRM, ni correo, ni agentes ejecutando nada. El modo Real existe y
-> funciona, pero muestra «Sin datos» y «Desconectado» a propósito, porque todavía
-> no hay una fuente verificada que mostrar.
+> **Qué es y qué no es.** La oficina abre con los datos reales de quien la usa:
+> los encargos que crea en `#/trabajo`. Sin encargos está vacía y cuenta cero; no
+> incluye datos de demostración. **No** hay servidor, ni CRM, ni correo, ni
+> agentes ejecutando nada por su cuenta. Los detalles, en
+> [orquestador/README.md](orquestador/README.md).
 
 ## Arranque
 
@@ -24,7 +24,7 @@ npm install
 npm run dev      # desarrollo, http://localhost:5173
 npm run build    # bundle de producción en dist/
 npm run preview  # sirve dist/
-npm test         # 21 pruebas (vitest)
+npm test         # vitest
 ```
 
 Node 18 o superior. No hay variables de entorno todavía; cuando exista backend
@@ -66,9 +66,8 @@ reducido activo —o `prefers-reduced-motion` en el sistema— no se mueve nada;
 color del indicador sigue diciendo lo mismo.
 
 **El latido manda.** Un agente se pinta «ejecutando» solo si su latido está
-vigente (menos de 30 min). Por eso el conjunto de demostración genera el latido
-de los que ejecutan contra el reloj: si fuera una hora fija, la oficina se
-apagaría sola al día siguiente. El resto del conjunto es fijo y determinista.
+vigente (menos de 30 min). En modo manual nadie envía latidos: quien tomó un
+encargo figura «con encargo», que es lo único que se sabe.
 
 **Agente ↔ tarea.** El estado que se ve en la escena, en la ficha del agente y en
 la tarjeta de la tarea sale del mismo dato (`tareaDeAgente`), nunca de una
@@ -83,18 +82,19 @@ La escena no se encoge hasta volverse ilegible.
 ```
 src/
   domain/        tipos, los 8 espacios, método y capacidades
-  data/          adaptador (contrato), demo.ts, real.ts, provider.tsx
+  data/          adaptador (contrato), instantanea.ts (indicadores), real.ts, provider.tsx
   app/           Cabecera, Lateral, PanelActividad
   office/        Edificio.tsx (arte SVG) + EscenaOficina.tsx (hotspots)
   components/    RejillaKPI, TableroTareas, TarjetaAgente, ColaAprobaciones,
                  SolicitudTrabajo, Metodo
-  routes/        Lobby, Departamento
+  manual/        oficina de verdad: base, guardado y bandeja de Notion
+  routes/        Lobby, Departamento, Trabajo
   test/          pruebas de dominio, adaptadores e interfaz
 ```
 
-**Adaptadores.** `src/data/adaptador.ts` define un contrato único que implementan
-`demo.ts` y `real.ts`. Conectar Supabase (u otra infraestructura) significa
-escribir un tercer adaptador con ese mismo contrato: la UI no cambia.
+**Adaptadores.** `src/data/adaptador.ts` define un contrato único. Lo
+implementan `real.ts` y, solo en las pruebas, `src/test/datos-ejemplo.ts`. Conectar Supabase (u otra infraestructura) significa
+escribir otro adaptador con ese mismo contrato: la UI no cambia.
 
 ## Los ocho espacios
 
@@ -107,8 +107,8 @@ con dominio propio se cambia a `BrowserRouter` en `src/App.tsx`.
 
 ## Reglas respetadas del documento maestro
 
-- **Demo vs Real**: separados por adaptador, nunca mezclados. El modo queda
-  guardado en el navegador. En Real no se muestra ni una cifra inventada.
+- **Solo datos reales**: ni una cifra inventada. Los datos de ejemplo viven en las
+  pruebas y no entran en lo que se publica.
 - **Indicadores**: cada uno lleva fuente, fecha de cálculo y definición; cuando
   no hay fuente dice «Sin datos» en vez de rellenar.
 - **Estado de agente**: `working` solo se muestra con latido vigente (30 min);
@@ -127,15 +127,12 @@ Son cambios que no cuestan nada ni comprometen ninguna ruta de backend.
 | Qué | Dónde | Por qué |
 |---|---|---|
 | El build vuelve a comprobar tipos | `package.json` (`tsc -b`, sin `--noCheck`) | `--noCheck` ocultaba errores reales; al quitarlo aparecieron dos en el acto |
-| Contrato de datos versionado | `CONTRATO_DATOS = '1.0.0'` en `adaptador.ts`; cada `Instantanea` lo declara | Cualquier cliente externo puede leer la versión antes de interpretar los datos |
+| Contrato de datos versionado | `CONTRATO_DATOS` en `adaptador.ts`; cada `Instantanea` lo declara | Cualquier cliente externo puede leer la versión antes de interpretar los datos |
 | Identificadores únicos | `nuevoId()` con `crypto.randomUUID` y respaldo | Los `tk-n1` secuenciales colisionan en cuanto escriben dos clientes |
 | Idempotencia | `crearTarea(t, idemKey)` | Un agente que reintenta no debe duplicar el registro |
 | Errores visibles | `provider.tsx` + aviso con «Reintentar» | Antes, un fallo de carga dejaba la pantalla cargando para siempre y en silencio |
-| Sin datos del modo anterior | la instantánea se vacía al cambiar de modo y se descarta la que no coincide | Mostrar datos de demostración mientras carga el modo Real rompe la separación estricta |
 
-Pruebas: 35, incluidas las de contrato, idempotencia, colisión de identificadores
-y la que comprueba que al pasar a Real no queda nada del conjunto de demostración
-en pantalla. `npm test` las corre; `npm run typecheck` comprueba tipos sin compilar.
+`npm test` las corre; `npm run typecheck` comprueba tipos sin compilar.
 
 ## Limitaciones reales de esta entrega
 
@@ -145,9 +142,9 @@ en pantalla. `npm test` las corre; `npm run typecheck` comprueba tipos sin compi
 2. **Los personajes no están colocados sobre un escritorio concreto**, sino
    sobre la línea de suelo de cada planta, a la altura del mobiliario. Si el
    render cambia, se recalibra `PUESTOS` en `salas.ts`, sin tocar código.
-3. **Sin persistencia**: lo que crees o muevas vive en memoria y se pierde al
-   recargar. Es Sprint 2.
-4. **Sin integraciones**: ni Gmail, ni calendario, ni redes, ni repositorio. No
+3. **Para una sola persona**: los datos se guardan en el navegador, o en la cuenta
+   de Claude si se abre como artefacto. Un equipo necesita Supabase.
+4. **Sin más integraciones que Notion**: ni Gmail, ni calendario, ni redes, ni repositorio. No
    audité el repositorio de Learn5 porque no tengo acceso a él.
 5. **Tipografía Inter** se carga desde Google Fonts; sin red usa la del sistema.
 

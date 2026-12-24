@@ -4,15 +4,15 @@ import { estadoVisible } from './TarjetaAgente';
 
 export const COLUMNAS: { id: EstadoTarea; t: string; siguiente?: EstadoTarea }[] = [
   { id: 'queued', t: 'En cola', siguiente: 'running' },
-  { id: 'running', t: 'En ejecución', siguiente: 'review' },
+  { id: 'running', t: 'En curso', siguiente: 'review' },
   { id: 'blocked', t: 'Bloqueada', siguiente: 'running' },
   { id: 'review', t: 'En revisión', siguiente: 'approved' },
   { id: 'approved', t: 'Aprobada', siguiente: 'completed' },
   { id: 'completed', t: 'Cerrada' },
 ];
 
-const ETIQUETA: Record<EstadoTarea, string> = {
-  queued: 'En cola', running: 'En ejecución', blocked: 'Bloqueada', review: 'En revisión',
+export const ETIQUETA: Record<EstadoTarea, string> = {
+  queued: 'En cola', running: 'En curso', blocked: 'Bloqueada', review: 'En revisión',
   approved: 'Aprobada', completed: 'Cerrada', failed: 'Fallida', cancelled: 'Cancelada',
 };
 
@@ -33,7 +33,7 @@ export function TableroTareas({ tareas, agentes = [] }: { tareas: Tarea[]; agent
                 <article key={t.id} className="tarea">
                   <b>{t.titulo}</b>
                   <div className="meta">
-                    <span>{t.responsable}</span>
+                    {agente(t.agenteId)?.nombre !== t.responsable && <span>{t.responsable}</span>}
                     {agente(t.agenteId) && (
                       <span className="agente-tag">
                         <span className={`punto-estado ${estadoVisible(agente(t.agenteId)!.estado, agente(t.agenteId)!.ultimoLatido)}`} aria-hidden="true" />
@@ -41,7 +41,7 @@ export function TableroTareas({ tareas, agentes = [] }: { tareas: Tarea[]; agent
                       </span>
                     )}
                     {t.vence && <span>vence {t.vence}</span>}
-                    <span>prioridad {t.prioridad}</span>
+                    {t.prioridad && <span>prioridad {t.prioridad}</span>}
                   </div>
                   {escribible && c.siguiente && (
                     <div className="acc">

@@ -1,38 +1,27 @@
 import type { Adaptador } from './adaptador';
-import { CONTRATO_DATOS } from './adaptador';
-import type { Instantanea } from '../domain/types';
-import { DEPARTAMENTOS } from '../domain/departamentos';
+import { abrirOficina } from '../manual/sesion';
+import { crearInstantanea } from './instantanea';
 
-/* MODO REAL · sin backend conectado todavía.
-   Regla del documento maestro: en modo real no se muestran métricas ficticias.
-   Mientras no haya infraestructura verificada, este adaptador devuelve el
-   esqueleto vacío y el estado «desconectado». Nunca rellena huecos con demo. */
+/* La oficina de verdad. De solo lectura: los encargos se crean y avanzan en
+   una única pantalla, #/trabajo, que es donde se aplican las reglas. */
+const SOLO_LECTURA = 'Los cambios se hacen en la pantalla de encargos.';
+
 export function crearAdaptadorReal(): Adaptador {
-  const indicadores: Record<string, any[]> = { global: [] };
-  DEPARTAMENTOS.forEach((d) => { indicadores[d.slug] = []; });
-
   return {
     modo: 'real',
     escribible: false,
-    async cargar(): Promise<Instantanea> {
-      return {
-        contrato: CONTRATO_DATOS,
-        modo: 'real',
-        conexion: {
-          conectado: false,
-          detalle: 'Sin backend conectado. Persistencia, autenticación y ejecuciones llegan en el Sprint 2.',
-        },
-        departamentos: DEPARTAMENTOS,
-        agentes: [],
-        tareas: [],
-        eventos: [],
-        indicadores,
-        aprobaciones: [],
-        oportunidades: [],
-      };
+    async cargar() {
+      const oficina = await abrirOficina();
+      return crearInstantanea(await oficina.leer(), oficina.donde);
     },
-    async crearTarea() { throw new Error('Modo real sin backend: no se puede escribir.'); },
-    async moverTarea() { throw new Error('Modo real sin backend: no se puede escribir.'); },
-    async resolverAprobacion() { throw new Error('Modo real sin backend: no se puede escribir.'); },
+    escuchar(avisar) {
+      let soltar: (() => void) | undefined;
+      let vivo = true;
+      abrirOficina().then((o) => { if (vivo) soltar = o.escuchar(avisar); }, () => { /* lo cuenta cargar() */ });
+      return () => { vivo = false; soltar?.(); };
+    },
+    async crearTarea() { throw new Error(SOLO_LECTURA); },
+    async moverTarea() { throw new Error(SOLO_LECTURA); },
+    async resolverAprobacion() { throw new Error(SOLO_LECTURA); },
   };
 }

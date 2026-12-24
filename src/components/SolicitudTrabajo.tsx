@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useDatos } from '../data/provider';
 import type { Slug } from '../domain/types';
 
@@ -20,8 +21,8 @@ export function SolicitudTrabajo({ slug }: { slug: Slug }) {
 
   if (!escribible) {
     return (
-      <p className="aviso">
-        Modo real sin backend: no se pueden crear tareas todavía. La escritura llega con la persistencia del Sprint 2.
+      <p style={{ margin: 0 }}>
+        <Link className="mini p" style={{ padding: '9px 16px' }} to={`/trabajo?departamento=${slug}`}>Nuevo encargo</Link>
       </p>
     );
   }

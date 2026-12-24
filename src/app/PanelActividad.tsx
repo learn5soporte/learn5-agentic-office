@@ -10,7 +10,7 @@ const hora = (iso: string) => {
 };
 
 export function PanelActividad() {
-  const { datos, modo } = useDatos();
+  const { datos } = useDatos();
   if (!datos) return <aside className="actividad" />;
 
   const agentes = datos.agentes.filter((a) => a.estado !== 'offline');
@@ -18,11 +18,9 @@ export function PanelActividad() {
   return (
     <aside className="actividad" aria-label="Actividad y estado">
       <section className="bloque">
-        <h3><Activity size={15} aria-hidden="true" /> Actividad reciente
-          <span className="cuenta">{modo === 'demo' ? 'demostración' : 'modo real'}</span>
-        </h3>
+        <h3><Activity size={15} aria-hidden="true" /> Actividad reciente</h3>
         {datos.eventos.length === 0 ? (
-          <p className="aviso">Sin actividad registrada. En modo real solo aparecen eventos verificados.</p>
+          <p className="aviso">Sin actividad registrada.</p>
         ) : datos.eventos.slice(0, 6).map((e) => {
           const d = porSlug(e.departamento);
           return (
@@ -39,7 +37,7 @@ export function PanelActividad() {
       </section>
 
       <section className="bloque">
-        <h3><BarChart3 size={15} aria-hidden="true" /> Indicadores del día</h3>
+        <h3><BarChart3 size={15} aria-hidden="true" /> Indicadores</h3>
         <RejillaKPI indicadores={datos.indicadores.global ?? []} />
       </section>
 
@@ -48,7 +46,7 @@ export function PanelActividad() {
           <span className="cuenta">{agentes.length}</span>
         </h3>
         {agentes.length === 0 ? (
-          <p className="aviso">Sin agentes conectados.</p>
+          <p className="aviso">Ningún agente tiene encargos abiertos.</p>
         ) : (
           <div className="agentes">
             {agentes.slice(0, 6).map((a) => (
