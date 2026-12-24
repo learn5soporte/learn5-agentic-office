@@ -89,11 +89,16 @@ select pg_temp.falla($$insert into core.presupuestos (agente, limite_usd) values
 insert into core.ejecuciones (agente, modelo, costo_usd, inicio) values ('comercial', 'm', 8, '2000-01-01');
 select pg_temp.igual($$select usd::bigint from core.gasto_mes where agente = 'comercial'$$, 8);
 select pg_temp.falla($$insert into core.ejecuciones (agente, modelo, costo_usd) values ('comercial', 'm', 3)$$, 'agotado');
+select pg_temp.falla($$update core.ejecuciones set costo_usd = 0, fin = now()$$, 'permission denied');
+set role service_role;
 select pg_temp.falla($$update core.ejecuciones set costo_usd = 1$$, 'solo baja al cerrar');
 select pg_temp.afecta($$update core.ejecuciones set costo_usd = 5, fin = now()$$, 1);
 select pg_temp.falla($$update core.ejecuciones set costo_usd = 0$$, 'cerrada');
+set role authenticated;
 select pg_temp.afecta($$insert into core.ejecuciones (agente, modelo, costo_usd) values ('comercial', 'm', 5)$$, 1);
+set role service_role;
 select pg_temp.afecta($$update core.ejecuciones set costo_usd = 7, fin = now() where fin is null$$, 1);
+set role authenticated;
 select pg_temp.falla($$insert into core.ejecuciones (agente, modelo, costo_usd) values ('comercial', 'm', 0.01)$$, 'agotado');
 
 -- ── Reglas comerciales que ya existían ──
