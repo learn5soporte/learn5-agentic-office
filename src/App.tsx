@@ -8,6 +8,7 @@ import { PanelActividad } from './app/PanelActividad';
 import { Lobby } from './routes/Lobby';
 import { Departamento } from './routes/Departamento';
 import { Trabajo } from './routes/Trabajo';
+import '@fontsource-variable/plus-jakarta-sans';
 import './styles/tokens.css';
 import './styles/base.css';
 
