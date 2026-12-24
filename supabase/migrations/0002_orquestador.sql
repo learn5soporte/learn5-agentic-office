@@ -255,16 +255,41 @@ begin
   perform core.orq_anotar(v_org, 'orq_control', v_org, 'reanudar', '{}');
 end $$;
 
--- Una persona contrasta el cargo con la factura del proveedor y lo deja escrito.
+-- 0001 no deja tocar una ejecución cerrada. Única excepción: el costo de la que
+-- está por conciliar, para que los topes midan lo que cobró el proveedor.
+create function core.orq_corrige_costo(p_antes core.ejecuciones, p_despues core.ejecuciones)
+returns boolean language sql stable set search_path = '' as $$
+  select p_antes.fin is not null
+    and to_jsonb(p_antes) - 'costo_usd' = to_jsonb(p_despues) - 'costo_usd'
+    and exists (select 1 from core.orq_pasos where ejecucion_id = p_antes.id and por_conciliar);
+$$;
+drop trigger ejecuciones_cerrar on core.ejecuciones;
+create trigger ejecuciones_cerrar before update on core.ejecuciones
+  for each row when (not core.orq_corrige_costo(old, new))
+  execute function core.cerrar_ejecucion();
+
+-- Una persona contrasta el cargo con la factura del proveedor, que pasa a ser
+-- el gasto que cuenta.
 create function core.orq_conciliar(p_ejecucion uuid, p_costo_proveedor numeric, p_nota text)
 returns void language plpgsql security definer set search_path = '' as $$
-declare v_org uuid := core.orq_exigir_persona();
+declare
+  v_org uuid := core.orq_exigir_persona();
+  v_anterior numeric;
 begin
-  update core.orq_pasos set por_conciliar = false
-  where ejecucion_id = p_ejecucion and org_id = v_org and por_conciliar;
+  if p_costo_proveedor is null or p_costo_proveedor < 0 then
+    raise exception 'Hace falta el costo que cobró el proveedor.';
+  end if;
+  -- Mismo bloqueo que orq_tomar: nadie reserva con el gasto a medio corregir.
+  perform 1 from core.orq_control where org_id = v_org for update;
+  select e.costo_usd into v_anterior
+  from core.orq_pasos p join core.ejecuciones e on e.id = p.ejecucion_id
+  where p.ejecucion_id = p_ejecucion and p.org_id = v_org and p.por_conciliar for update of p;
   if not found then raise exception 'Esa ejecución no está pendiente de conciliar.'; end if;
+  update core.ejecuciones set costo_usd = p_costo_proveedor where id = p_ejecucion;
+  update core.orq_pasos set por_conciliar = false where ejecucion_id = p_ejecucion;
   perform core.orq_anotar(v_org, 'orq_ejecucion', p_ejecucion, 'conciliar',
-    jsonb_build_object('costo_proveedor_usd', p_costo_proveedor, 'nota', p_nota));
+    jsonb_build_object('costo_anterior_usd', v_anterior,
+      'costo_proveedor_usd', p_costo_proveedor, 'nota', p_nota));
 end $$;
 
 create function core.orq_autorizar(p_flujo uuid) returns void
@@ -348,11 +373,12 @@ begin
   return v_flujo;
 end $$;
 
--- Recibe un evento externo. Devuelve falso si ya se conocía esa clave.
+-- Recibe un evento externo. Devuelve falso si ya se conocía esa clave. Lleva
+-- prefijo propio: si no, podría ocupar la clave con la que se encadenan las tareas.
 create function core.orq_publicar(p_clave text, p_tarea uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 begin
-  return core.orq_encolar(core.orq_exigir_operacion(), p_clave, p_tarea);
+  return core.orq_encolar(core.orq_exigir_operacion(), 'ext:' || p_clave, p_tarea);
 end $$;
 
 create function core.orq_cancelar(p_flujo uuid, p_motivo text) returns void
@@ -360,7 +386,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_org uuid := core.orq_exigir_operacion();
 begin
   update core.orq_flujos set estado = 'cancelado', motivo = p_motivo
-  where id = p_flujo and org_id = v_org and estado in ('propuesto', 'activo');
+  where id = p_flujo and org_id = v_org and estado in ('propuesto', 'activo', 'bloqueado');
   if not found then raise exception 'El flujo no existe o ya terminó.'; end if;
   perform core.orq_marcar(tarea_id, 'cancelled') from core.orq_pasos
   where flujo_id = p_flujo and estado in ('queued', 'blocked');
@@ -786,6 +812,8 @@ begin
   end loop;
 end $$;
 
+-- La evalúa el trigger con los permisos de quien actualiza.
+grant execute on function core.orq_corrige_costo(core.ejecuciones, core.ejecuciones) to service_role;
 grant execute on function
   core.orq_configurar(uuid, integer, numeric), core.orq_cambiar_modo(text),
   core.orq_reanudar(), core.orq_conciliar(uuid, numeric, text), core.orq_autorizar(uuid),

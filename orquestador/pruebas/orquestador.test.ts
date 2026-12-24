@@ -113,7 +113,19 @@ describe('idempotencia', () => {
     await org.como('proponente', 'select core.orq_publicar($1, $2)', ['antes', tarea_id]);
     await org.autorizar(flujo);
     const { omitidos } = await drenar(org.almacen, EJECUTORES);
-    expect(omitidos).toEqual([{ clave: 'antes', motivo: 'La tarea de la que depende no está completada.' }]);
+    expect(omitidos).toEqual([{ clave: 'ext:antes', motivo: 'La tarea de la que depende no está completada.' }]);
+    expect((await org.estado(flujo)).flujo).toBe('completado');
+  });
+
+  it('un evento externo no puede ocupar las claves internas', async () => {
+    const flujo = await org.proponer([paso(), revision()]);
+    const [a, b] = (await org.estado(flujo)).pasos.map((p) => p.tarea_id);
+    const publicar = (clave: string, tarea: string) =>
+      org.como('proponente', 'select core.orq_publicar($1, $2)', [clave, tarea]);
+    await publicar(`inicio:${a}`, b);
+    await publicar(`sucesor:${a}:${b}`, b);
+    await org.autorizar(flujo);
+    await drenar(org.almacen, EJECUTORES);
     expect((await org.estado(flujo)).flujo).toBe('completado');
   });
 });
@@ -172,6 +184,16 @@ describe('fallos', () => {
     expect((await org.estado(lento)).estados).toEqual(['failed', 'queued']);
     expect((await org.estado(otro)).estados).toEqual(['queued']);
     expect((await org.consumo())[0]).toMatchObject({ costo: 0.01, por_conciliar: true });
+  });
+
+  it.each([
+    ['falla', async () => { throw new Error('caído'); }],
+    ['no sabe cuánto costó', async () => ({ estado: 'completada', salida: {}, costoUsd: null }) as const],
+  ])('si el ejecutor %s, no se hace otra llamada en esa pasada', async (_, ejecutar) => {
+    for (let i = 0; i < 3; i += 1) await org.lanzar([paso()]);
+    const resumen = await drenar(org.almacen, [redactorQue(ejecutar)]);
+    expect(resumen.interrumpido).toBeTruthy();
+    expect(await org.ejecuciones()).toHaveLength(1);
   });
 
   it.each([
@@ -240,6 +262,39 @@ describe('presupuesto', () => {
     expect((await org.estado(otro)).flujo).toBe('completado');
   });
 
+  it('conciliar corrige el gasto que miden los topes, y nada más', async () => {
+    const flujo = await org.lanzar([paso()], { presupuesto: 1 });
+    await drenar(org.almacen, [redactorQue(async () => { throw new Error('caído'); })]);
+    const conciliar = (costo: number | null) => org.como('persona',
+      "select core.orq_conciliar(ejecucion_id, $2, 'factura') from core.orq_pasos where flujo_id = $1",
+      [flujo, costo]);
+    await expect(conciliar(null)).rejects.toThrow('costo');
+    await expect(conciliar(-1)).rejects.toThrow('costo');
+    await conciliar(0.995);
+    expect((await org.consumo())[0]).toMatchObject({ costo: 0.995, por_conciliar: false });
+    await expect(conciliar(0)).rejects.toThrow('no está pendiente');
+
+    // Los topes del agente y de la organización son de 1 USD.
+    const otro = await org.lanzar([paso()]);
+    await drenar(org.almacen, EJECUTORES);
+    expect((await org.estado(otro)).motivo).toContain('tope mensual de la organización');
+    await org.como('persona', 'select core.orq_configurar($1, 2, 5)', [org.usuarios.despachador]);
+    const tercero = await org.lanzar([paso()]);
+    await drenar(org.almacen, EJECUTORES);
+    expect((await org.estado(tercero)).motivo).toContain('Presupuesto mensual agotado');
+
+    // Ni el servidor cambia el costo de una ejecución ya conciliada.
+    await expect(base.pool.query('update core.ejecuciones set costo_usd = 0 where org_id = $1', [org.org]))
+      .rejects.toThrow('ya está cerrada');
+  });
+
+  it('mientras se concilia solo se puede cambiar el costo', async () => {
+    await org.lanzar([paso()]);
+    await drenar(org.almacen, [redactorQue(async () => { throw new Error('caído'); })]);
+    await expect(base.pool.query("update core.ejecuciones set costo_usd = 0, resultado = 'x' where org_id = $1", [org.org]))
+      .rejects.toThrow('ya está cerrada');
+  });
+
   it('suma el gasto real anterior al tope del flujo', async () => {
     // 0,002 gastados + 0,010 de reserva no caben en 0,011.
     const flujo = await org.lanzar([paso(), revision()], { presupuesto: 0.011 });
@@ -278,14 +333,25 @@ describe('aprobación humana', () => {
     expect(await org.estado(flujo)).toMatchObject({ flujo: 'completado', ejecuciones: 2 });
   });
 
-  it.each([
-    ['rechazada', 'persona', 'rechazada', 'La aprobación fue rechazada.'],
-    ['la da un agente', 'agenteAprobador', 'aprobada', 'La aprobación no la dio una persona autorizada.'],
-  ] as const)('%s: no se ejecuta', async (_, quien, decision, motivo) => {
+  it('rechazada: no se ejecuta', async () => {
     const { flujo, id } = await hastaLaEspera();
-    await decidir(quien, id, decision);
+    await decidir('persona', id, 'rechazada');
     await drenar(org.almacen, EJECUTORES);
-    expect(await org.estado(flujo)).toMatchObject({ flujo: 'bloqueado', ejecuciones: 1, motivo });
+    expect(await org.estado(flujo)).toMatchObject(
+      { flujo: 'bloqueado', ejecuciones: 1, motivo: 'La aprobación fue rechazada.' });
+  });
+
+  it('un agente no decide; y si una decisión suya llegara a la base, tampoco se ejecuta', async () => {
+    const { flujo, id } = await hastaLaEspera();
+    await decidir('agenteAprobador', id, 'aprobada');
+    await drenar(org.almacen, EJECUTORES);
+    expect(await org.estado(flujo)).toMatchObject({ flujo: 'activo', ejecuciones: 1 });
+
+    await base.pool.query("update core.aprobaciones set decision = 'aprobada', decidida_por = $2 where id = $1",
+      [id, org.usuarios.agenteAprobador]);
+    await drenar(org.almacen, EJECUTORES);
+    expect(await org.estado(flujo)).toMatchObject(
+      { flujo: 'bloqueado', ejecuciones: 1, motivo: 'La aprobación no la dio una persona autorizada.' });
   });
 });
 
@@ -419,6 +485,14 @@ describe('parada', () => {
     expect(await org.estado(flujo)).toMatchObject(
       { flujo: 'cancelado', ejecuciones: 1, estados });
   });
+});
+
+it('un flujo bloqueado se puede cancelar', async () => {
+  const flujo = await org.lanzar([paso({ agente: 'desconocido' })]);
+  await drenar(org.almacen, EJECUTORES);
+  expect((await org.estado(flujo)).flujo).toBe('bloqueado');
+  await org.como('proponente', "select core.orq_cancelar($1, 'ya no')", [flujo]);
+  expect(await org.estado(flujo)).toMatchObject({ flujo: 'cancelado', estados: ['cancelled'] });
 });
 
 describe('permisos', () => {
