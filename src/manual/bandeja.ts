@@ -4,7 +4,7 @@
    bandeja se puede reconstruir entera a partir de ella. */
 import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
-import { ESTADOS, VERBO, codigo, esperaCambios, turnoDe } from './trabajos';
+import { VERBO, codigo, esperaCambios, esperaPublicar, situacion, turnoDe } from './trabajos';
 
 /** La parte del conector que se usa. La sirve `claude.use('mcp')`. */
 export interface Conector {
@@ -33,8 +33,8 @@ function bloque(texto: string): string {
 const enLinea = (texto: string) => texto.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>#|~$^]/g, '\\$&');
 
 function lineaEstado(t: Trabajo, todos: Trabajo[]): string {
-  const decide = esperaCambios(t, todos);
-  const estado = t.estado === 'en_revision' && !decide ? 'Cerrado' : ESTADOS[t.estado];
+  const decide = esperaCambios(t, todos) || esperaPublicar(t);
+  const estado = t.estado === 'en_revision' && !decide ? 'Cerrado' : situacion(t);
   const responsable = turnoDe(t)?.agente ?? (decide ? 'la persona' : 'nadie');
   return `${codigo(t)} · Estado: ${estado} · Responsable: ${responsable}`
     + ` · Departamento: ${porSlug(t.departamento)?.nombre ?? t.departamento}`;

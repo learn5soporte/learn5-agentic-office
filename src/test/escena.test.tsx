@@ -14,7 +14,7 @@ const pintar = (tareas: Tarea[], animar = true) => render(
 
 describe('actividad por departamento', () => {
   it('sin tareas, o con todas cerradas, está en reposo', () => {
-    const cerradas = (['approved', 'completed', 'failed', 'cancelled'] as const).map((e) => tarea('growth', e));
+    const cerradas = (['completed', 'failed', 'cancelled'] as const).map((e) => tarea('growth', e));
     expect(actividadDe([], 'growth')).toMatchObject({ situacion: 'reposo', abiertas: 0, tarea: null });
     expect(actividadDe(cerradas, 'growth')).toMatchObject({ situacion: 'reposo', abiertas: 0 });
   });
@@ -24,6 +24,11 @@ describe('actividad por departamento', () => {
     expect([1, 2, 3, 4].map((n) => actividadDe(todas.slice(0, n), 'tech').situacion))
       .toEqual(['cola', 'curso', 'espera', 'alerta']);
     expect(actividadDe(todas, 'tech').abiertas).toBe(4);
+  });
+
+  it('lo aprobado sigue abierto mientras no se publique', () => {
+    expect(actividadDe([tarea('creative', 'approved')], 'creative'))
+      .toMatchObject({ situacion: 'espera', abiertas: 1, texto: 'Aprobado, sin publicar' });
   });
 
   it('no afirma que alguien trabaje ahora: dice quién tiene el encargo', () => {

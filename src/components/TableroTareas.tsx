@@ -7,13 +7,13 @@ export const COLUMNAS: { id: EstadoTarea; t: string; siguiente?: EstadoTarea }[]
   { id: 'running', t: 'En curso', siguiente: 'review' },
   { id: 'blocked', t: 'Bloqueada', siguiente: 'running' },
   { id: 'review', t: 'En revisión', siguiente: 'approved' },
-  { id: 'approved', t: 'Aprobada', siguiente: 'completed' },
+  { id: 'approved', t: 'Por publicar', siguiente: 'completed' },
   { id: 'completed', t: 'Cerrada' },
 ];
 
 export const ETIQUETA: Record<EstadoTarea, string> = {
   queued: 'En cola', running: 'En curso', blocked: 'Bloqueada', review: 'En revisión',
-  approved: 'Aprobada', completed: 'Cerrada', failed: 'Fallida', cancelled: 'Cancelada',
+  approved: 'Por publicar', completed: 'Cerrada', failed: 'Fallida', cancelled: 'Cancelada',
 };
 
 export function TableroTareas({ tareas, agentes = [] }: { tareas: Tarea[]; agentes?: Agente[] }) {

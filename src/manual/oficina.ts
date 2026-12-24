@@ -1,9 +1,11 @@
 /* Modo manual de la oficina: lo que la pantalla puede pedir. Cada cambio pasa
    por las funciones core.orq_* y se guarda antes de darse por hecho. */
 import type { EstadoResultado } from '../../orquestador/contrato';
-import type { Almacenamiento } from './almacenamiento';
+import type { Almacenamiento, Imagen, Imagenes } from './almacenamiento';
 import { AGENTES } from './agentes';
 import { Base } from './base';
+import { borrar, subir } from './imagenes';
+import type { Cierre } from './trabajos';
 
 const ACCIONES = ['redactar', 'revisar'];
 
@@ -41,6 +43,7 @@ export interface Trabajo {
   departamento: string;
   pasos: Paso[];
   historial: Suceso[];
+  imagenes: Imagen[];
 }
 
 export interface Estado {
@@ -79,6 +82,7 @@ export class Oficina {
   private usuario: string | null = null;
   private cola: Promise<unknown> = Promise.resolve();
   private oyentes = new Set<() => void>();
+  private imagenes: Imagenes = {};
 
   private constructor(private base: Base, private almacen: Almacenamiento, private copia: string | null) {}
 
@@ -86,6 +90,7 @@ export class Oficina {
     const [base, copia] = await Promise.all([Base.abrir(), almacen.leer()]);
     const oficina = new Oficina(base, almacen, copia);
     await oficina.cargar(copia);
+    oficina.imagenes = await almacen.imagenes();
     return oficina;
   }
 
@@ -107,15 +112,22 @@ export class Oficina {
     return this.enCola(async () => {
       if (!this.usuario) return null;
       const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario, CONSULTA);
-      return estado;
+      return {
+        ...estado,
+        trabajos: estado.trabajos.map((t) => ({ ...t, imagenes: this.imagenes[t.id] ?? [] })),
+      };
     });
   }
 
   /** Trae lo que se haya guardado desde otra pestaña o dispositivo. */
   actualizar(): Promise<boolean> {
     return this.enCola(async () => {
-      if (!await this.almacen.cambio()) return false;
-      await this.cargar(await this.almacen.leer());
+      const imagenes = await this.almacen.imagenes();
+      const otras = JSON.stringify(imagenes) !== JSON.stringify(this.imagenes);
+      this.imagenes = imagenes;
+      const cambio = await this.almacen.cambio();
+      if (!cambio && !otras) return false;
+      if (cambio) await this.cargar(await this.almacen.leer());
       this.avisar();
       return true;
     });
@@ -195,6 +207,42 @@ export class Oficina {
   archivar(trabajo: string) {
     return this.cambiar(() => this.pedir(`insert into core.eventos (actor, entidad, entidad_id, accion)
       values (auth.uid()::text, 'orq_flujo', $1, 'archivar')`, [trabajo]));
+  }
+
+  /** Lo que la persona dice que pasó con un trabajo aprobado. Aquí no se
+      publica nada: solo se anota. */
+  cerrar(trabajo: string, cierre: Cierre, enlace: string | null = null) {
+    return this.cambiar(() => this.pedir(`insert into core.eventos (actor, entidad, entidad_id, accion, detalle)
+      values (auth.uid()::text, 'orq_flujo', $1, $2, $3)`,
+      [trabajo, cierre, JSON.stringify(enlace ? { enlace } : {})]));
+  }
+
+  agregarImagen(trabajo: string, archivo: File) {
+    return this.enCola(async () => {
+      const id = await subir(archivo);
+      try {
+        await this.anotarImagenes(trabajo, (previas) => [...previas, { id, nombre: archivo.name }]);
+      } catch (error) {
+        await borrar(id).catch(() => { /* queda suelta, pero no se ve en ningún trabajo */ });
+        throw error;
+      }
+    });
+  }
+
+  quitarImagen(trabajo: string, id: string) {
+    return this.enCola(async () => {
+      await this.anotarImagenes(trabajo, (previas) => previas.filter((i) => i.id !== id));
+      await borrar(id);
+    });
+  }
+
+  /** Parte de lo guardado, no de lo que hay en pantalla: otro pudo añadir una. */
+  private async anotarImagenes(trabajo: string, cambio: (previas: Imagen[]) => Imagen[]) {
+    const guardadas = await this.almacen.imagenes();
+    const nuevas = { ...guardadas, [trabajo]: cambio(guardadas[trabajo] ?? []) };
+    await this.almacen.fijarImagenes(nuevas);
+    this.imagenes = nuevas;
+    this.avisar();
   }
 
   pausar() {
