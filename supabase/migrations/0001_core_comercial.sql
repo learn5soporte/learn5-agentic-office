@@ -76,9 +76,12 @@ language sql stable set search_path = '' as $$
   select core.rol_actual() in ('operacion', 'aprobacion');
 $$;
 
+-- Aprobar es de personas. Un agente con rol `aprobacion` opera, pero ni decide
+-- aprobaciones ni cambia presupuestos, tampoco el suyo.
 create or replace function core.puede_aprobar() returns boolean
-language sql stable set search_path = '' as $$
-  select core.rol_actual() = 'aprobacion';
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from core.miembros
+    where usuario_id = auth.uid() and rol = 'aprobacion' and not es_agente);
 $$;
 
 -- ── Cuentas y contactos ────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
--- Datos ficticios. Organización A: a1 opera, a2 aprueba, a3 lee. B: b1 opera.
+-- Datos ficticios. Organización A: a1 opera, a2 aprueba, a3 lee y a4 es un
+-- agente con rol de aprobación. B: b1 opera.
 \set a1 '00000000-0000-0000-0000-0000000000a1'
 \set a2 '00000000-0000-0000-0000-0000000000a2'
 
@@ -39,7 +40,7 @@ end $$;
 
 \o /dev/null
 insert into auth.users select ('00000000-0000-0000-0000-0000000000' || s)::uuid
-  from unnest(array['a1','a2','a3','b1','c1']) s;
+  from unnest(array['a1','a2','a3','a4','b1','c1']) s;
 insert into core.organizaciones (id, nombre) values
   ('00000000-0000-0000-0000-00000000000a', 'A'),
   ('00000000-0000-0000-0000-00000000000b', 'B');
@@ -48,6 +49,8 @@ insert into core.miembros (usuario_id, org_id, nombre, rol) values
   (:'a2', '00000000-0000-0000-0000-00000000000a', 'a2', 'aprobacion'),
   ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000a', 'a3', 'lectura'),
   ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'b1', 'operacion');
+insert into core.miembros (usuario_id, org_id, nombre, rol, es_agente) values
+  ('00000000-0000-0000-0000-0000000000a4', '00000000-0000-0000-0000-00000000000a', 'a4', 'aprobacion', true);
 insert into core.presupuestos values
   ('00000000-0000-0000-0000-00000000000a', 'comercial', 10),
   ('00000000-0000-0000-0000-00000000000a', 'paralelo', 10),
@@ -69,6 +72,11 @@ insert into core.aprobaciones (asunto, borrador) values ('correo', 'texto origin
 select pg_temp.falla($$insert into core.aprobaciones (asunto, decision, decidida_por, decidida)
   values ('colada', 'aprobada', '00000000-0000-0000-0000-0000000000a2', now())$$, 'row-level security');
 select pg_temp.afecta($$update core.aprobaciones set decision = 'aprobada'$$, 0);
+
+set app.uid = '00000000-0000-0000-0000-0000000000a4';
+select pg_temp.afecta($$update core.aprobaciones set decision = 'aprobada', decidida_por = auth.uid()$$, 0);
+select pg_temp.afecta($$update core.presupuestos set limite_usd = 999$$, 0);
+select pg_temp.falla($$insert into core.presupuestos (agente, limite_usd) values ('propio', 999)$$, 'row-level security');
 
 set app.uid = :'a2';
 select pg_temp.falla($$update core.aprobaciones set decision = 'aprobada',
