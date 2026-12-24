@@ -1,13 +1,14 @@
 import type {
   Adaptador,
-} from './adaptador';
-import { CONTRATO_DATOS, nuevoId } from './adaptador';
+} from '../data/adaptador';
+import { CONTRATO_DATOS, nuevoId } from '../data/adaptador';
 import type {
   Agente, Aprobacion, Evento, Indicador, Instantanea, Oportunidad, Tarea, EstadoTarea,
 } from '../domain/types';
 import { DEPARTAMENTOS } from '../domain/departamentos';
 
-/* DATOS DE DEMOSTRACIÓN · deterministas y etiquetados.
+/* DATOS DE EJEMPLO PARA LAS PRUEBAS · la aplicación no los incluye.
+   Deterministas y etiquetados.
    Fechas ancladas a una fecha fija: el conjunto no cambia entre sesiones ni
    entre dispositivos. Ninguna cifra de aquí es un resultado real de Learn5. */
 export const HOY_DEMO = '2026-12-05';

@@ -37,12 +37,6 @@ a { color: var(--turquoise-ink); }
 .perfil b { font-size: 13px; font-weight: 600; display: block; }
 .perfil span { font-size: 11px; color: var(--slate); display: block; }
 
-/* selector demo/real */
-.modo { display: flex; gap: 2px; padding: 3px; background: var(--pearl); border: 1px solid var(--line); border-radius: 999px; }
-.modo button { border: 0; background: none; padding: 6px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--slate); cursor: pointer; }
-.modo button[aria-pressed="true"] { background: var(--midnight); color: #fff; }
-.modo button[aria-pressed="true"].real { background: var(--ok); }
-
 /* ---------- barra lateral ---------- */
 .lateral { background: var(--paper); border-right: 1px solid var(--line); overflow-y: auto; padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
 .lateral .grupo { font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--slate); padding: var(--s3) var(--s2) var(--s1); }
@@ -183,7 +177,6 @@ a { color: var(--turquoise-ink); }
   .cab .sub-marca { display: none; }
   .cab .logo { height: 28px; }
   .cab .oculta-movil { display: none; }
-  .modo button { padding: 6px 11px; font-size: 12px; }
   .icono-btn { width: 34px; height: 34px; }
   .perfil { padding: 2px; border: 0; background: none; }
   .perfil b, .perfil span:last-child { display: none; }

@@ -3,7 +3,7 @@ import type { Agente, EstadoAgente, Tarea } from '../domain/types';
 import { porSlug } from '../domain/departamentos';
 
 const NOMBRE: Record<EstadoAgente, string> = {
-  idle: 'En espera', working: 'Ejecutando', waiting_approval: 'Espera aprobación',
+  idle: 'En espera', assigned: 'Con encargo', working: 'Ejecutando', waiting_approval: 'Espera aprobación',
   offline: 'Desconectado', error: 'Error', unknown: 'Sin estado',
 };
 
@@ -44,7 +44,7 @@ export function TarjetaAgente({ agente, tarea }: { agente: Agente; tarea?: Tarea
       {tarea ? (
         <p className="vinculo">
           <span className={`punto-estado ${e}`} aria-hidden="true" />
-          {e === 'working' ? 'Ejecutando' : e === 'waiting_approval' ? 'Esperando aprobación en' : 'Asignado a'}:{' '}
+          {e === 'working' ? 'Ejecutando' : e === 'assigned' ? 'Tomó' : e === 'waiting_approval' ? 'Esperando aprobación en' : 'Asignado a'}:{' '}
           <b>{tarea.titulo}</b>
         </p>
       ) : (

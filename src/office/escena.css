@@ -79,6 +79,7 @@
   min-width: 7px; min-height: 7px;
 }
 .persona.working .indicador { background: var(--ok); }
+.persona.assigned .indicador { background: var(--turquoise); }
 .persona.waiting_approval .indicador { background: var(--warn); }
 .persona.error .indicador { background: var(--alert); }
 .persona.idle .indicador, .persona.unknown .indicador { background: #CBD5E1; }

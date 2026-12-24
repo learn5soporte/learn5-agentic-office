@@ -36,7 +36,7 @@ export function CapaTrazas({ actividad }: { actividad: Record<Slug, Actividad> }
     enseña qué departamentos tienen encargos. */
 export function Nucleo({ actividad }: { actividad: Record<Slug, Actividad> }) {
   const total = Object.values(actividad).reduce((n, a) => n + a.abiertas, 0);
-  const cuenta = total === 0 ? 'Sin encargos abiertos' : total === 1 ? '1 encargo abierto' : `${total} encargos abiertos`;
+  const cuenta = total === 0 ? 'Sin tareas abiertas' : total === 1 ? '1 tarea abierta' : `${total} tareas abiertas`;
   return (
     <Link
       to="/trabajo"

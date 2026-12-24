@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ProveedorDatos, useDatos } from './data/provider';
+import type { Adaptador } from './data/adaptador';
 import { Cabecera } from './app/Cabecera';
 import { Lateral } from './app/Lateral';
 import { PanelActividad } from './app/PanelActividad';
@@ -25,7 +26,7 @@ function AvisoFallo() {
 
 function Oficina() {
   const [menu, setMenu] = useState(false);
-  // El panel lateral enseña datos de demostración: no se mezcla con el trabajo real.
+  // En la pantalla de encargos, el panel lateral repetiría lo mismo.
   const trabajando = useLocation().pathname === '/trabajo';
 
   return (
@@ -49,9 +50,9 @@ function Oficina() {
   );
 }
 
-export default function App() {
+export default function App({ fabrica }: { fabrica?: () => Adaptador }) {
   return (
-    <ProveedorDatos>
+    <ProveedorDatos fabrica={fabrica}>
       <HashRouter><Oficina /></HashRouter>
     </ProveedorDatos>
   );

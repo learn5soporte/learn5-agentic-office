@@ -4,7 +4,7 @@ import type { Instantanea, Modo, Tarea, EstadoTarea } from '../domain/types';
    existir o cambia de significado, de MENOR cuando se añade algo opcional.
    Todo cliente externo (la oficina, ChatGPT, otro agente) debe poder leerla
    antes de interpretar una instantánea. */
-export const CONTRATO_DATOS = '1.0.0';
+export const CONTRATO_DATOS = '1.1.0';
 
 /** Identificador único, estable y sin colisiones entre clientes. */
 export function nuevoId(prefijo: string): string {
@@ -15,7 +15,7 @@ export function nuevoId(prefijo: string): string {
   return `${prefijo}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/* Contrato único: demo y backend real lo implementan igual, para migrar sin
+/* Contrato único: los datos reales y los de ejemplo de las pruebas lo implementan igual, para migrar sin
    reescribir la UI (documento maestro, §10 «Adaptadores»). */
 export interface Adaptador {
   modo: Modo;
@@ -25,6 +25,8 @@ export interface Adaptador {
   crearTarea(t: Omit<Tarea, 'id' | 'creada' | 'estado'>, idemKey?: string): Promise<Tarea>;
   moverTarea(id: string, estado: EstadoTarea): Promise<void>;
   resolverAprobacion(id: string, decision: 'aprobada' | 'rechazada'): Promise<void>;
-  /** false cuando la vista es de solo lectura (modo real sin backend). */
+  /** Avisa cuando los datos cambian por otro camino. Devuelve cómo dejar de escuchar. */
+  escuchar?(avisar: () => void): () => void;
+  /** false cuando la vista es de solo lectura. */
   escribible: boolean;
 }

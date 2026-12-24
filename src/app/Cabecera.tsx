@@ -3,7 +3,7 @@ import logo from '../assets/logo-learn5.png';
 import { useDatos } from '../data/provider';
 
 export function Cabecera({ onMenu }: { onMenu: () => void }) {
-  const { modo, setModo, datos, reducido, setReducido } = useDatos();
+  const { datos, reducido, setReducido } = useDatos();
   const pendientes = datos?.aprobaciones.filter((a) => a.estado === 'pendiente').length ?? 0;
 
   return (
@@ -24,10 +24,6 @@ export function Cabecera({ onMenu }: { onMenu: () => void }) {
       </div>
 
       <div className="der">
-        <div className="modo" role="group" aria-label="Modo de datos">
-          <button aria-pressed={modo === 'demo'} onClick={() => setModo('demo')}>Demo</button>
-          <button className="real" aria-pressed={modo === 'real'} onClick={() => setModo('real')}>Real</button>
-        </div>
         <button className="icono-btn" aria-pressed={reducido} onClick={() => setReducido(!reducido)}
                 title="Movimiento reducido" aria-label="Movimiento reducido">
           <Zap size={17} />

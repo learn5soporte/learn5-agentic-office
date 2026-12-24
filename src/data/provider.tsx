@@ -1,12 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Adaptador } from './adaptador';
-import { crearAdaptadorDemo } from './demo';
 import { crearAdaptadorReal } from './real';
-import type { EstadoTarea, Instantanea, Modo, Tarea } from '../domain/types';
+import type { EstadoTarea, Instantanea, Tarea } from '../domain/types';
+
+/* Resultado explícito de una escritura.
+
+   Antes, el proveedor capturaba el rechazo del adaptador y resolvía la promesa
+   igual que en el caso de éxito. Quien llamaba no tenía forma de distinguir
+   una cosa de la otra, y el formulario confirmaba «Tarea creada» mientras el
+   aviso global decía que había fallado. Devolver el resultado es lo que
+   permite a cada pantalla decidir qué hacer; es contrato, no detalle. */
+export type ResultadoEscritura =
+  | { ok: true }
+  | { ok: false; mensaje: string };
 
 interface Ctx {
-  modo: Modo;
-  setModo: (m: Modo) => void;
   reducido: boolean;
   setReducido: (v: boolean) => void;
   datos: Instantanea | null;
@@ -15,9 +23,9 @@ interface Ctx {
   fallo: string | null;
   reintentar: () => void;
   escribible: boolean;
-  crearTarea: (t: Omit<Tarea, 'id' | 'creada' | 'estado'>) => Promise<void>;
-  moverTarea: (id: string, e: EstadoTarea) => Promise<void>;
-  resolverAprobacion: (id: string, d: 'aprobada' | 'rechazada') => Promise<void>;
+  crearTarea: (t: Omit<Tarea, 'id' | 'creada' | 'estado'>) => Promise<ResultadoEscritura>;
+  moverTarea: (id: string, e: EstadoTarea) => Promise<ResultadoEscritura>;
+  resolverAprobacion: (id: string, d: 'aprobada' | 'rechazada') => Promise<ResultadoEscritura>;
 }
 
 const DatosCtx = createContext<Ctx | null>(null);
@@ -26,7 +34,6 @@ function mensaje(e: unknown, porDefecto: string): string {
   const m = e instanceof Error ? e.message : '';
   return m ? `${porDefecto} ${m}` : porDefecto;
 }
-const CLAVE = 'learn5.hq.modo';
 const CLAVE_MOV = 'learn5.hq.movimiento';
 
 function leerReducido(): boolean {
@@ -38,12 +45,12 @@ function leerReducido(): boolean {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
 }
 
-function leerModo(): Modo {
-  try { return localStorage.getItem(CLAVE) === 'real' ? 'real' : 'demo'; } catch { return 'demo'; }
-}
-
-export function ProveedorDatos({ children }: { children: React.ReactNode }) {
-  const [modo, setModoEstado] = useState<Modo>(leerModo);
+/* `fabrica` existe para poder probar el proveedor en su frontera real: un
+   adaptador cuyo `crearTarea` rechaza, con el proveedor de React de verdad.
+   Simular `useDatos` escondería justamente el error que se quiere evitar. */
+export function ProveedorDatos(
+  { children, fabrica = crearAdaptadorReal }: { children: React.ReactNode; fabrica?: () => Adaptador },
+) {
   const [datos, setDatos] = useState<Instantanea | null>(null);
   const [cargando, setCargando] = useState(true);
   const [fallo, setFallo] = useState<string | null>(null);
@@ -54,44 +61,27 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
     document.body.classList.toggle('movimiento-reducido', reducido);
   }, [reducido]);
 
-  const adaptador: Adaptador = useMemo(
-    () => (modo === 'demo' ? crearAdaptadorDemo() : crearAdaptadorReal()),
-    [modo],
-  );
+  const adaptador = useMemo(fabrica, [fabrica]);
 
   useEffect(() => {
     let vivo = true;
-    /* Al cambiar de modo se vacía la instantánea anterior ANTES de pedir la
-       nueva: si no, la pantalla seguiría mostrando datos de demostración
-       mientras carga el modo real, que es exactamente lo que la separación
-       estricta prohíbe. */
-    setDatos(null);
-    setCargando(true);
     setFallo(null);
     adaptador.cargar().then(
       (d) => {
         if (!vivo) return;
-        if (d.modo !== adaptador.modo) {
-          setFallo('La fuente devolvió datos de otro modo. No se muestran.');
-          setCargando(false);
-          return;
-        }
         setDatos(d);
         setCargando(false);
       },
       (e: unknown) => {
         if (!vivo) return;
-        setFallo(mensaje(e, 'No se pudo cargar la información de este modo.'));
+        setFallo(mensaje(e, 'No se pudo abrir la oficina.'));
         setCargando(false);
       },
     );
     return () => { vivo = false; };
   }, [adaptador, tic]);
 
-  const setModo = useCallback((m: Modo) => {
-    setModoEstado(m);
-    try { localStorage.setItem(CLAVE, m); } catch { /* sin almacenamiento: el modo no se recuerda */ }
-  }, []);
+  useEffect(() => adaptador.escuchar?.(() => setTic((t) => t + 1)), [adaptador]);
 
   const setReducido = useCallback((v: boolean) => {
     setReducidoEstado(v);
@@ -102,20 +92,27 @@ export function ProveedorDatos({ children }: { children: React.ReactNode }) {
 
   /* Una escritura que falla no puede quedarse en silencio: el operador tiene
      que saber que su cambio no se guardó. */
-  const escribir = async (accion: () => Promise<unknown>, siFalla: string) => {
+  const escribir = async (
+    accion: () => Promise<unknown>,
+    siFalla: string,
+  ): Promise<ResultadoEscritura> => {
     try {
       setFallo(null);
       await accion();
+      /* Solo se refresca y se declara éxito DESPUÉS de que el adaptador
+         resuelva. */
       refrescar();
+      return { ok: true };
     } catch (e) {
-      setFallo(mensaje(e, siFalla));
+      const texto = mensaje(e, siFalla);
+      setFallo(texto);
+      return { ok: false, mensaje: texto };
     }
   };
 
   const valor: Ctx = {
-    modo, setModo, cargando, reducido, setReducido, fallo,
-    /* Nunca se entrega una instantánea de un modo que ya no es el activo. */
-    datos: datos && datos.modo === modo ? datos : null,
+    cargando, reducido, setReducido, fallo,
+    datos,
     reintentar: refrescar,
     escribible: adaptador.escribible,
     crearTarea: (t) => escribir(() => adaptador.crearTarea(t), 'No se pudo crear la tarea.'),

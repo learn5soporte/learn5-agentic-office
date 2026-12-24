@@ -14,9 +14,13 @@ export interface Almacenamiento {
   guardar(copia: string): Promise<void>;
   /** ¿Guardó otro desde la última lectura? */
   cambio(): Promise<boolean>;
+  /** Página de Notion de la bandeja compartida, si se eligió una. */
+  bandeja(): Promise<string | null>;
+  fijarBandeja(pagina: string | null): Promise<void>;
 }
 
 const CLAVE = 'oficina-manual';
+const CLAVE_BANDEJA = 'oficina-bandeja';
 
 export function enNavegador(): Almacenamiento {
   let ultima: string | null = null;
@@ -29,6 +33,10 @@ export function enNavegador(): Almacenamiento {
       ultima = copia;
     },
     async cambio() { return localStorage.getItem(CLAVE) !== ultima; },
+    async bandeja() { return localStorage.getItem(CLAVE_BANDEJA); },
+    async fijarBandeja(pagina) {
+      if (pagina) localStorage.setItem(CLAVE_BANDEJA, pagina); else localStorage.removeItem(CLAVE_BANDEJA);
+    },
   };
 }
 
@@ -48,6 +56,7 @@ export function enArtefacto(db: BaseArtefacto): Almacenamiento {
   let revision: string | null = null;
   let trozos = 0;
   const indice = db.doc('oficina/indice');
+  const ajuste = db.doc('oficina/bandeja');
   const trozo = (rev: string, i: number) => db.doc(`oficina/${rev}-${i}`);
 
   async function leerIndice(): Promise<{ revision: string; trozos: number } | null> {
@@ -83,6 +92,11 @@ export function enArtefacto(db: BaseArtefacto): Almacenamiento {
       trozos = partes.length;
     },
     async cambio() { return ((await leerIndice())?.revision ?? null) !== revision; },
+    async bandeja() {
+      const doc = await ajuste.get();
+      return doc.exists ? doc.data().pagina ?? null : null;
+    },
+    async fijarBandeja(pagina) { await ajuste.set({ pagina }); },
   };
 }
 

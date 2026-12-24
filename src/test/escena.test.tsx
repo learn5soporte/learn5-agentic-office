@@ -14,7 +14,7 @@ const pintar = (tareas: Tarea[], animar = true) => render(
 
 describe('actividad por departamento', () => {
   it('sin tareas, o con todas cerradas, está en reposo', () => {
-    const cerradas = (['approved', 'completed', 'cancelled'] as const).map((e) => tarea('growth', e));
+    const cerradas = (['approved', 'completed', 'failed', 'cancelled'] as const).map((e) => tarea('growth', e));
     expect(actividadDe([], 'growth')).toMatchObject({ situacion: 'reposo', abiertas: 0, tarea: null });
     expect(actividadDe(cerradas, 'growth')).toMatchObject({ situacion: 'reposo', abiertas: 0 });
   });
@@ -47,7 +47,7 @@ describe('escena', () => {
 
   it('el núcleo lleva a dar una instrucción y enseña el logotipo original', () => {
     pintar([]);
-    const nucleo = screen.getByRole('link', { name: 'Núcleo Learn5: dar una instrucción. Sin encargos abiertos' });
+    const nucleo = screen.getByRole('link', { name: 'Núcleo Learn5: dar una instrucción. Sin tareas abiertas' });
     expect(nucleo).toHaveAttribute('href', '/trabajo');
     expect(nucleo.querySelector('img')!.getAttribute('src')).toMatch(/logo-learn5/);
   });

@@ -1,16 +1,17 @@
 import { NavLink } from 'react-router-dom';
 import { DEPARTAMENTOS } from '../domain/departamentos';
+import { abierta } from '../domain/tareas';
 import { useDatos } from '../data/provider';
 
 const EXTRA = ['Proyectos', 'Agentes IA', 'Resultados', 'Documentos', 'Configuración'];
 
-export function Lateral({ abierta, cerrar }: { abierta: boolean; cerrar: () => void }) {
+export function Lateral({ abierta: visible, cerrar }: { abierta: boolean; cerrar: () => void }) {
   const { datos } = useDatos();
   const abiertas = (slug: string) =>
-    datos?.tareas.filter((t) => t.departamento === slug && !['approved', 'completed', 'cancelled'].includes(t.estado)).length ?? 0;
+    datos?.tareas.filter((t) => t.departamento === slug && abierta(t)).length ?? 0;
 
   return (
-    <nav className={`lateral${abierta ? ' abierta' : ''}`} aria-label="Departamentos">
+    <nav className={`lateral${visible ? ' abierta' : ''}`} aria-label="Departamentos">
       <p className="grupo">Oficina</p>
       {DEPARTAMENTOS.map((d) => (
         <NavLink
