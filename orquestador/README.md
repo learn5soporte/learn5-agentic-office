@@ -53,14 +53,17 @@ confirmar que se publicó.
   estable (`ENC-…`), responsable, estado y resultado. Tras escribir, vuelve a leer
   la página y solo entonces da el encargo por guardado; repetirlo no duplica.
   Manda la oficina: si alguien cambia el estado en Notion, se corrige.
-- Aprobar un resultado no lo publica. El trabajo sigue abierto, como «Aprobado,
-  sin publicar» o, si ya tiene imágenes, «Listo para publicar», hasta que la
-  persona confirma que salió o que no había nada que publicar. Es un suceso en la
-  bitácora (`publicar`, `no_publicar`, `reabrir`) y manda el último; la oficina
-  no publica nada.
+- Aprobar un resultado no lo publica. El trabajo sigue abierto y pasa por «Texto
+  aprobado, sin publicar», «Imágenes por aprobar» y «Listo para publicar». Solo
+  se cierra como «Publicado» con el enlace de la publicación, que también va a la
+  bandeja, o si la persona dice que no había nada que publicar. Son sucesos en la
+  bitácora (`aprobar_imagenes`, `publicar`, `no_publicar`, `reabrir`); un
+  `publicar` sin enlace no cierra nada. La oficina guarda el enlace, pero no lo
+  abre para comprobarlo, y no publica nada.
 - Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
   el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
-  nombre}]}`. Van aparte de la copia de seguridad, que no las incluye. Fuera de
+  nombre, uso?, turno?}]}`. `uso` las agrupa por red; con `turno`, varias piezas
+  se enseñan unidas, en el orden de la lista, y cada una dice cuándo se publica. Van aparte de la copia de seguridad, que no las incluye. Fuera de
   Claude no se pueden subir.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
   automática entre agentes.

@@ -5,7 +5,7 @@ import type { Almacenamiento, Imagen, Imagenes } from './almacenamiento';
 import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
-import type { Cierre } from './trabajos';
+import { leerEnlaces, type Cierre } from './trabajos';
 
 const ACCIONES = ['redactar', 'revisar'];
 
@@ -210,11 +210,23 @@ export class Oficina {
   }
 
   /** Lo que la persona dice que pasó con un trabajo aprobado. Aquí no se
-      publica nada: solo se anota. */
-  cerrar(trabajo: string, cierre: Cierre, enlace: string | null = null) {
-    return this.cambiar(() => this.pedir(`insert into core.eventos (actor, entidad, entidad_id, accion, detalle)
-      values (auth.uid()::text, 'orq_flujo', $1, $2, $3)`,
-      [trabajo, cierre, JSON.stringify(enlace ? { enlace } : {})]));
+      publica nada: se anota, y publicado exige decir dónde. */
+  cerrar(trabajo: string, cierre: Cierre, enlaces: string[] = []) {
+    return this.cambiar(async () => {
+      if (cierre === 'publicar' && !leerEnlaces(enlaces.join('\n'))) {
+        throw new Error('Para darlo por publicado hace falta el enlace de la publicación.');
+      }
+      await this.anotar(trabajo, cierre, enlaces.length ? { enlaces } : {});
+    });
+  }
+
+  aprobarImagenes(trabajo: string, imagenes: string[]) {
+    return this.cambiar(() => this.anotar(trabajo, 'aprobar_imagenes', { imagenes }));
+  }
+
+  private anotar(trabajo: string, accion: string, detalle: Record<string, unknown>) {
+    return this.pedir(`insert into core.eventos (actor, entidad, entidad_id, accion, detalle)
+      values (auth.uid()::text, 'orq_flujo', $1, $2, $3)`, [trabajo, accion, JSON.stringify(detalle)]);
   }
 
   agregarImagen(trabajo: string, archivo: File) {

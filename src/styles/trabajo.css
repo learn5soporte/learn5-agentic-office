@@ -65,7 +65,12 @@
 .trabajo .sin-margen { margin: 0; }
 .imagenes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .imagenes li { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
-.imagenes img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--pearl); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.imagenes img { display: block; width: 100%; max-height: 320px; object-fit: contain; background: var(--pearl); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.trabajo h4 { margin: 0; font-size: 14px; }
+.panoramica { margin: 0; display: grid; gap: var(--s2); }
+.panoramica > div { display: flex; border-radius: var(--r-sm); overflow: hidden; }
+.panoramica img { flex: 1 1 0; min-width: 0; width: 0; height: auto; display: block; }
+.aprobada { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ok); }
 .imagenes .nombre { font-size: 13px; color: var(--slate); overflow-wrap: anywhere; }
 .texto { margin: 0 0 var(--s2); padding: 12px 14px; background: var(--pearl); border: 1px solid var(--line); border-radius: var(--r-sm); font: inherit; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .texto.corto { max-height: 200px; overflow-y: auto; }

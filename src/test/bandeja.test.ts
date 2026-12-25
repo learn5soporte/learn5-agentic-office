@@ -3,7 +3,7 @@ import { crearInstantanea } from '../data/instantanea';
 import { Bandeja, idDePagina, type Conector } from '../manual/bandeja';
 import type { Almacenamiento, Imagenes } from '../manual/almacenamiento';
 import { Oficina, type NuevoTrabajo } from '../manual/oficina';
-import { codigo, enlacePublicado, situacion } from '../manual/trabajos';
+import { codigo, enlacesPublicados, leerEnlaces, situacion } from '../manual/trabajos';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -177,26 +177,48 @@ it('aprobar el resultado no cierra el encargo: sigue abierto hasta que la person
     };
   };
   expect(await ver()).toEqual({
-    situacion: 'Aprobado, sin publicar', tarea: 'approved', abiertas: 1, decidir: ['Aprobado: falta publicarlo'], agentes: 0,
-    notion: 'Aprobado, sin publicar · Responsable: la persona',
+    situacion: 'Texto aprobado, sin publicar', tarea: 'approved', abiertas: 1, decidir: ['Texto aprobado, sin publicar'], agentes: 0,
+    notion: 'Texto aprobado, sin publicar · Responsable: la persona',
   });
 
   const borrados: string[] = [];
   vi.stubGlobal('claude', { use: async () => ({ upload: async () => ({ id: 'img1' }), delete: async (id: string) => { borrados.push(id); } }) });
   await oficina.agregarImagen(t.id, new File(['x'], 'navidad.png', { type: 'image/png' }));
-  expect(await ver()).toMatchObject({ situacion: 'Listo para publicar', decidir: ['Listo para publicar'], abiertas: 1 });
+  // Guardarla no la aprueba.
+  expect(await ver()).toMatchObject({ situacion: 'Imágenes por aprobar', decidir: ['Imágenes por aprobar'], abiertas: 1 });
+  await oficina.aprobarImagenes(t.id, ['img1']);
+  expect(await ver()).toMatchObject({ situacion: 'Listo para publicar', abiertas: 1 });
   expect(t.imagenes).toEqual([{ id: 'img1', nombre: 'navidad.png' }]);
 
-  await oficina.cerrar(t.id, 'publicar', 'https://example.com/post');
+  // Decirlo sin enseñar dónde no lo cierra: ni ahora, ni si ya estaba anotado así.
+  await expect(oficina.cerrar(t.id, 'publicar')).rejects.toThrow('hace falta el enlace');
+  const copia = JSON.parse(await oficina.exportar());
+  const eventos = copia.tablas['core.eventos'];
+  eventos.push({ ...eventos.at(-1), id: crypto.randomUUID(), accion: 'publicar', detalle: {}, cuando: '2099-01-01T00:00:00Z' });
+  const otra = await Oficina.abrir(enMemoria());
+  await otra.importar(JSON.stringify(copia));
+  expect(situacion((await otra.leer())!.trabajos[0])).toBe('Texto aprobado, sin publicar');
+
+  await oficina.cerrar(t.id, 'publicar', ['https://example.com/post', 'https://example.com/otro']);
   expect(await ver()).toMatchObject({ situacion: 'Publicado', tarea: 'completed', abiertas: 0, decidir: [], notion: 'Publicado · Responsable: nadie' });
-  expect(enlacePublicado(t)).toBe('https://example.com/post');
+  expect(enlacesPublicados(t)).toHaveLength(2);
+  expect(estado.texto).toContain('```plain text\nhttps://example.com/post\nhttps://example.com/otro\n```');
+  const escrituras = estado.escrituras;
+  await ver();
+  expect(estado.escrituras).toBe(escrituras);
   await oficina.cerrar(t.id, 'reabrir');
   await oficina.quitarImagen(t.id, 'img1');
   expect(borrados).toEqual(['img1']);
-  expect(await ver()).toMatchObject({ situacion: 'Aprobado, sin publicar', abiertas: 1 });
+  expect(await ver()).toMatchObject({ situacion: 'Texto aprobado, sin publicar', abiertas: 1 });
+  expect(estado.texto).toContain('Ninguna vigente.');
   await oficina.cerrar(t.id, 'no_publicar');
   expect(await ver()).toMatchObject({ situacion: 'Terminado', abiertas: 0 });
 }, 30_000);
+
+it('solo acepta como evidencia enlaces completos', () => {
+  expect(leerEnlaces(' https://a.com/1\nhttps://b.com/2 ')).toEqual(['https://a.com/1', 'https://b.com/2']);
+  for (const malo of ['', 'ya está', 'https://a.com ok', 'javascript:alert(1)', 'https://x']) expect(leerEnlaces(malo)).toBeNull();
+});
 
 it('reconoce los enlaces de Notion', () => {
   const id = '0123456789abcdef0123456789abcdef';

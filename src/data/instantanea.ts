@@ -4,7 +4,7 @@ import { DEPARTAMENTOS } from '../domain/departamentos';
 import { abierta } from '../domain/tareas';
 import type { Agente, Aprobacion, EstadoTarea, Evento, Indicador, Instantanea, Slug, Tarea } from '../domain/types';
 import type { Estado, Paso, Trabajo } from '../manual/oficina';
-import { SUCESOS, VERBO, esperaCambios, esperaPublicar } from '../manual/trabajos';
+import { VERBO, esperaCambios, esperaPublicar, situacion, suceso } from '../manual/trabajos';
 import { CONTRATO_DATOS } from './adaptador';
 
 const FUENTE = 'Encargos de la oficina';
@@ -55,7 +55,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
     id: `${t.id}:${i}`,
     actor: estado!.persona,
     entidad: t.nombre,
-    accion: `${SUCESOS[s.accion] ?? s.accion}: ${t.nombre}`
+    accion: `${suceso(s)}: ${t.nombre}`
       + (s.accion === 'iniciar' ? ` (${s.detalle.agente} ${VERBO[s.detalle.accion] ?? s.detalle.accion})` : ''),
     cuando: s.cuando,
     departamento: t.departamento as Slug,
@@ -69,7 +69,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
       id: t.id,
       tipo: t.estado === 'propuesto' ? 'Autorizar el encargo'
         : !esperaPublicar(t) ? 'Pedir la corrección o cerrar'
-          : t.imagenes.length ? 'Listo para publicar' : 'Aprobado: falta publicarlo',
+          : situacion(t),
       resumen: t.nombre,
       solicitante: estado!.persona,
       departamento: t.departamento as Slug,
@@ -83,7 +83,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
   const contar = (lista: Tarea[]) => [
     ind('tareas_abiertas', 'Tareas abiertas', lista.filter(abierta).length, 'Pasos de los encargos que todavía esperan algo.'),
     ind('en_curso', 'Tomadas, sin respuesta', lista.filter((t) => t.estado === 'running').length, 'Tareas que un agente ya tiene y aún no se han entregado.'),
-    ind('terminadas', 'Tareas cerradas', lista.filter((t) => t.estado === 'completed').length, 'Tareas publicadas o que no había que publicar, y versiones ya sustituidas.'),
+    ind('terminadas', 'Tareas cerradas', lista.filter((t) => t.estado === 'completed').length, 'Tareas publicadas con su enlace o que no había que publicar, y versiones ya sustituidas.'),
   ];
   const indicadores: Record<string, Indicador[]> = { global: [] };
   for (const d of DEPARTAMENTOS) indicadores[d.slug] = [];

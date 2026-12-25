@@ -8,7 +8,9 @@ import { AGENTES } from '../manual/agentes';
 import { Bandeja, elegirConector, idDePagina, type Sincronizado } from '../manual/bandeja';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
 import { abrirOficina } from '../manual/sesion';
-import { SUCESOS, VERBO, codigo, correcciones, enlacePublicado, esperaCambios, esperaPublicar, situacion, turnoDe } from '../manual/trabajos';
+import {
+  VERBO, codigo, correcciones, enlacesPublicados, esperaCambios, esperaPublicar, leerEnlaces, porAprobar, situacion, suceso, turnoDe,
+} from '../manual/trabajos';
 import { descargar } from '../manual/descargar';
 import { direccion, elegirArchivos, traer } from '../manual/imagenes';
 import '../styles/trabajo.css';
@@ -424,10 +426,10 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
         <summary>Historial</summary>
         <ul className="historial">
           {t.historial.map((s, i) => (
-            <li key={i}><time dateTime={s.cuando}>{fecha(s.cuando)}</time> {SUCESOS[s.accion] ?? s.accion}
+            <li key={i}><time dateTime={s.cuando}>{fecha(s.cuando)}</time> {suceso(s)}
               {s.accion === 'iniciar' && `: ${s.detalle.agente} ${VERBO[s.detalle.accion] ?? s.detalle.accion}`}
               {s.detalle.motivo && `. ${s.detalle.motivo}`}
-              {s.detalle.enlace && `: ${s.detalle.enlace}`}</li>
+              {s.detalle.enlaces?.length > 0 && `: ${s.detalle.enlaces.join(', ')}`}</li>
           ))}
         </ul>
       </details>
@@ -435,36 +437,41 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
   );
 }
 
-/* Aprobar el texto no es publicarlo. Aquí se reúne lo que hace falta y la
-   persona dice cuándo salió: la oficina no publica nada por su cuenta. */
+/* Aprobar el texto no es publicarlo. Aquí se reúne lo que hace falta, y solo
+   el enlace de la publicación cierra el encargo como publicado. */
 function Publicacion({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
-  const [enlace, setEnlace] = useBorrador(`enlace:${t.id}`);
-  const falta = esperaPublicar(t);
-  const publicado = enlacePublicado(t);
+  const [texto, setTexto] = useBorrador(`enlaces:${t.id}`);
+  const [error, setError] = useState<string | null>(null);
+  const enlaces = enlacesPublicados(t);
   const confirmar = async (e: FormEvent) => {
     e.preventDefault();
-    if (await hacer((o) => o.cerrar(t.id, 'publicar', enlace.trim() || null))) setEnlace('');
+    const leidos = leerEnlaces(texto);
+    setError(leidos ? null : 'Pega el enlace completo de cada publicación, empezando por https://.');
+    if (leidos && await hacer((o) => o.cerrar(t.id, 'publicar', leidos))) setTexto('');
   };
   return (
     <section className="turno" aria-label="Publicación">
       <Imagenes trabajo={t} hacer={hacer} />
-      {falta ? (
-        <form className="formulario sin-margen" onSubmit={confirmar}>
-          <h3>¿Ya lo publicaste?</h3>
-          <p className="ayuda">La oficina no publica nada sola. El encargo sigue abierto hasta que lo confirmes aquí.</p>
-          <Campo id={`e-${t.id}`} etiqueta="Enlace de la publicación (opcional)">
-            <input id={`e-${t.id}`} type="url" pattern="https?://.*" placeholder="https://" value={enlace} onChange={(e) => setEnlace(e.target.value)} />
+      {esperaPublicar(t) ? (
+        <form className="formulario sin-margen" onSubmit={confirmar} noValidate>
+          <h3 className="sin-margen">Publicación</h3>
+          <p className="ayuda">La oficina no publica nada. Cuando lo hayas publicado, pega aquí los enlaces: sin ellos, el encargo sigue abierto.</p>
+          <Campo id={`e-${t.id}`} etiqueta="Enlaces de lo publicado, uno por línea">
+            <textarea id={`e-${t.id}`} rows={3} inputMode="url" placeholder="https://" value={texto} onChange={(e) => setTexto(e.target.value)} />
           </Campo>
+          {error && <p className="aviso-fallo" role="alert">{error}</p>}
           <div className="acciones">
-            <button className="boton p">Ya está publicado</button>
-            <button className="boton" type="button" onClick={() => hacer((o) => o.cerrar(t.id, 'no_publicar'))}>No hay nada que publicar</button>
+            <button className="boton p" disabled={!texto.trim()}>Confirmar que está publicado</button>
+            <button className="boton suave" type="button" onClick={() => hacer((o) => o.cerrar(t.id, 'no_publicar'))}>No hay nada que publicar</button>
           </div>
         </form>
       ) : (
         <div className="acciones">
-          {publicado && /^https?:\/\//.test(publicado) && (
-            <a className="boton" href={publicado} target="_blank" rel="noreferrer">Ver la publicación <ExternalLink size={14} aria-hidden="true" /></a>
-          )}
+          {enlaces.map((enlace, i) => (
+            <a key={enlace} className="boton" href={enlace} target="_blank" rel="noreferrer">
+              Ver publicación{enlaces.length > 1 && ` ${i + 1}`} <ExternalLink size={14} aria-hidden="true" />
+            </a>
+          ))}
           <button className="boton suave" type="button" onClick={() => hacer((o) => o.cerrar(t.id, 'reabrir'))}>Todavía no está publicado</button>
         </div>
       )}
@@ -477,30 +484,54 @@ function Imagenes({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer 
   const [quitar, setQuitar] = useState<string | null>(null);
   useEffect(() => { elegirArchivos().then((a) => setAdmite(!!a), () => {}); }, []);
   if (!admite && t.imagenes.length === 0) return null;
+  const pendientes = porAprobar(t);
+  const usos = [...new Set(t.imagenes.map((i) => i.uso))];
   return (
     <div className="pila-corta">
       <h3 className="sin-margen">Imágenes</h3>
       {t.imagenes.length === 0 && <p className="ayuda">Todavía no hay ninguna guardada en este encargo.</p>}
-      {t.imagenes.length > 0 && (
-        <ul className="imagenes">
-          {t.imagenes.map((i) => (
-            <li key={i.id}>
-              <img src={direccion(i.id)} alt={i.nombre} loading="lazy" />
-              <span className="nombre">{i.nombre}</span>
-              <div className="acciones">
-                <button className="boton" type="button" onClick={() => hacer(async () => descargar(i.nombre, await traer(i.id)))}>
-                  <Download size={14} aria-hidden="true" /> Descargar
-                </button>
-                {admite && (quitar === i.id
-                  ? <button className="boton peligro" type="button" onClick={() => hacer((o) => o.quitarImagen(t.id, i.id))}>Sí, borrarla</button>
-                  : <button className="boton suave" type="button" onClick={() => setQuitar(i.id)}>Quitar</button>)}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {admite && (
-        <div className="acciones">
+      {usos.map((uso) => {
+        const suyas = t.imagenes.filter((i) => i.uso === uso);
+        const piezas = suyas.filter((i) => i.turno);
+        return (
+          <section key={uso ?? ''} className="pila-corta" aria-label={uso ?? 'Otras imágenes'}>
+            {usos.length > 1 || uso ? <h4>{uso ?? 'Otras'}</h4> : null}
+            {piezas.length > 1 && (
+              <figure className="panoramica">
+                <div>{piezas.map((i) => <img key={i.id} src={direccion(i.id)} alt="" />)}</div>
+                <figcaption className="ayuda">Así se ven juntas en el perfil. Publícalas en el orden que indica cada una.</figcaption>
+              </figure>
+            )}
+            <ul className="imagenes">
+              {suyas.map((i) => (
+                <li key={i.id}>
+                  <img src={direccion(i.id)} alt={i.nombre} loading="lazy" />
+                  {i.turno && <b>Publicar en {i.turno}.º lugar</b>}
+                  <span className="nombre">{i.nombre}</span>
+                  <div className="acciones">
+                    {pendientes.includes(i)
+                      ? <button className="boton p" type="button" onClick={() => hacer((o) => o.aprobarImagenes(t.id, [i.id]))}>Aprobar</button>
+                      : <span className="aprobada"><Check size={14} aria-hidden="true" /> Aprobada</span>}
+                    <button className="boton" type="button" onClick={() => hacer(async () => descargar(i.nombre, await traer(i.id)))}>
+                      <Download size={14} aria-hidden="true" /> Descargar
+                    </button>
+                    {admite && (quitar === i.id
+                      ? <button className="boton peligro" type="button" onClick={() => hacer((o) => o.quitarImagen(t.id, i.id))}>Sí, borrarla</button>
+                      : <button className="boton suave" type="button" onClick={() => setQuitar(i.id)}>Quitar</button>)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      <div className="acciones">
+        {pendientes.length > 1 && (
+          <button className="boton p" type="button" onClick={() => hacer((o) => o.aprobarImagenes(t.id, pendientes.map((i) => i.id)))}>
+            Aprobar las {pendientes.length}
+          </button>
+        )}
+        {admite && (
           <label className="boton archivo">
             <ImagePlus size={15} aria-hidden="true" /> Agregar imagen
             <input type="file" accept="image/png,image/jpeg,image/webp" className="sr" onChange={(e) => {
@@ -509,8 +540,8 @@ function Imagenes({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer 
               if (archivo) void hacer((o) => o.agregarImagen(t.id, archivo));
             }} />
           </label>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

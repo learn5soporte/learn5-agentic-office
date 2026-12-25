@@ -4,7 +4,7 @@
    bandeja se puede reconstruir entera a partir de ella. */
 import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
-import { VERBO, codigo, esperaCambios, esperaPublicar, situacion, turnoDe } from './trabajos';
+import { VERBO, codigo, enlacesPublicados, esperaCambios, esperaPublicar, situacion, turnoDe } from './trabajos';
 
 /** La parte del conector que se usa. La sirve `claude.use('mcp')`. */
 export interface Conector {
@@ -60,21 +60,27 @@ export function seccion(t: Trabajo, todos: Trabajo[]): string {
       rotulo(t, p, i + 1),
       bloque(p.salida?.texto ?? pendiente(t, i + 1)),
     ]),
+    ...(enlacesPublicados(t).length ? [evidencia(t)] : []),
   ].join('\n\n');
 }
 
 const literal = (texto: string) => texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Lo escrito en el hueco de un paso, o nulo si el hueco no está. */
-function hueco(pagina: string, t: Trabajo, orden: number): { entero: string; texto: string } | null {
-  const caso = new RegExp(`Resultado ${codigo(t)}/${orden} · [^\\n]*\\n+(\`{3,})[^\\n]*\\n([\\s\\S]*?)\\n\\1(?!\`)`).exec(pagina);
+/** El bloque de código que sigue a un rótulo, o nulo si no está. */
+function bloqueDe(pagina: string, rotulo: string): { entero: string; texto: string } | null {
+  const caso = new RegExp(`${rotulo}[^\\n]*\\n+(\`{3,})[^\\n]*\\n([\\s\\S]*?)\\n\\1(?!\`)`).exec(pagina);
   return caso && { entero: caso[0], texto: caso[2] };
 }
+/** Lo escrito en el hueco de un paso, o nulo si el hueco no está. */
+const hueco = (pagina: string, t: Trabajo, orden: number) => bloqueDe(pagina, `Resultado ${codigo(t)}/${orden} · `);
+
+const evidencia = (t: Trabajo) => `Evidencia ${codigo(t)}, enlaces de la publicación:
+${bloque(enlacesPublicados(t).join('\n') || 'Ninguna vigente.')}`;
 
 /** Como `hueco`, pero también si quien respondió quitó el bloque de código. */
 function respuesta(pagina: string, t: Trabajo, orden: number): string | null {
   const suelto = () => new RegExp(`Resultado ${codigo(t)}/${orden} · [^\\n]*\\n`
-    + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|La revisión comprueba|#{2,3} ENC-|## )|</content>)').exec(pagina)?.[1]
+    + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|Evidencia ENC-|La revisión comprueba|#{2,3} ENC-|## )|</content>)').exec(pagina)?.[1]
     .replace(/<br ?\/?>/g, '\n').replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, '$1');
   const texto = (hueco(pagina, t, orden)?.texto ?? suelto() ?? '').trim();
   return texto && !texto.includes(pendiente(t, orden)) ? texto : null;
@@ -91,14 +97,22 @@ const publicables = (todos: Trabajo[]) =>
   todos.filter((t) => t.historial.some((s) => s.accion === 'autorizar'));
 
 /** Los cambios que faltan para que la página diga lo mismo que la oficina. */
-export function diferencias(pagina: string, todos: Trabajo[]): { nuevas: Trabajo[]; cambios: { old_str: string; new_str: string }[] } {
+export function diferencias(pagina: string, todos: Trabajo[]): {
+  nuevas: Trabajo[]; sinEvidencia: Trabajo[]; cambios: { old_str: string; new_str: string }[];
+} {
   const nuevas: Trabajo[] = [];
+  const sinEvidencia: Trabajo[] = [];
   const cambios: { old_str: string; new_str: string }[] = [];
   for (const t of publicables(todos)) {
     const estado = new RegExp(`${literal(codigo(t))} · Estado: [^\\n]*`).exec(pagina)?.[0];
     if (!estado) { nuevas.push(t); continue; }
     const debe = lineaEstado(t, todos);
     if (estado.trim() !== debe) cambios.push({ old_str: estado, new_str: debe });
+    const escrita = bloqueDe(pagina, `Evidencia ${codigo(t)}`);
+    if (!escrita && enlacesPublicados(t).length) sinEvidencia.push(t);
+    else if (escrita && escrita.texto.trim() !== (enlacesPublicados(t).join('\n') || 'Ninguna vigente.')) {
+      cambios.push({ old_str: escrita.entero, new_str: evidencia(t) });
+    }
     t.pasos.forEach((p, i) => {
       const actual = hueco(pagina, t, i + 1);
       if (p.salida && actual && actual.texto.trim() !== p.salida.texto.trim()) {
@@ -106,7 +120,7 @@ export function diferencias(pagina: string, todos: Trabajo[]): { nuevas: Trabajo
       }
     });
   }
-  return { nuevas, cambios };
+  return { nuevas, sinEvidencia, cambios };
 }
 
 export class Bandeja {
@@ -116,9 +130,14 @@ export class Bandeja {
       guardado y trae los resultados nuevos. Repetirlo no duplica nada. */
   async sincronizar(todos: Trabajo[]): Promise<Sincronizado> {
     let pagina = await this.leer();
-    const { nuevas, cambios } = diferencias(pagina, todos);
+    const { nuevas, sinEvidencia, cambios } = diferencias(pagina, todos);
     if (cambios.length) {
       await this.escribir({ command: 'update_content', content_updates: cambios });
+    }
+    // Tras los cambios, la línea de estado ya es la de ahora: sirve de ancla.
+    for (const t of sinEvidencia) {
+      await this.escribir({ command: 'insert_content', content: evidencia(t),
+        position: { type: 'after_content', anchor: lineaEstado(t, todos) } });
     }
     if (nuevas.length) {
       const textos = nuevas.map((t) => seccion(t, todos)).join('\n\n');
@@ -126,10 +145,10 @@ export class Bandeja {
         ? { command: 'insert_content', content: textos, position: { type: 'after_content', anchor: GUIA } }
         : { command: 'insert_content', content: `${INTRODUCCION}\n\n${textos}`, position: { type: 'end' } });
     }
-    if (cambios.length || nuevas.length) {
+    if (cambios.length || nuevas.length || sinEvidencia.length) {
       pagina = await this.leer();
       const faltan = diferencias(pagina, todos);
-      if (faltan.nuevas.length || faltan.cambios.length) {
+      if (faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length) {
         throw new Error('Notion no muestra todavía todos los cambios. En la oficina sí están guardados.');
       }
     }

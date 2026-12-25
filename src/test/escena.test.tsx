@@ -28,7 +28,7 @@ describe('actividad por departamento', () => {
 
   it('lo aprobado sigue abierto mientras no se publique', () => {
     expect(actividadDe([tarea('creative', 'approved')], 'creative'))
-      .toMatchObject({ situacion: 'espera', abiertas: 1, texto: 'Aprobado, sin publicar' });
+      .toMatchObject({ situacion: 'espera', abiertas: 1, texto: 'Falta publicarlo' });
   });
 
   it('no afirma que alguien trabaje ahora: dice quién tiene el encargo', () => {

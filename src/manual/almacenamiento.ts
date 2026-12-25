@@ -6,7 +6,15 @@ export class Conflicto extends Error {
   }
 }
 
-export interface Imagen { id: string; nombre: string }
+export interface Imagen {
+  id: string;
+  nombre: string;
+  /** Para qué es: LinkedIn, Instagram… */
+  uso?: string;
+  /** Si es parte de una composición, cuándo se publica. En la lista, las piezas
+      van de izquierda a derecha, que no tiene por qué ser el mismo orden. */
+  turno?: number;
+}
 /** Las imágenes de cada trabajo, por el id del trabajo. */
 export type Imagenes = Record<string, Imagen[]>;
 
