@@ -1,12 +1,15 @@
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { crearInstantanea } from '../data/instantanea';
 import { Bandeja, idDePagina, type Conector } from '../manual/bandeja';
-import type { Almacenamiento } from '../manual/almacenamiento';
+import type { Almacenamiento, Imagenes } from '../manual/almacenamiento';
 import { Oficina, type NuevoTrabajo } from '../manual/oficina';
-import { codigo } from '../manual/trabajos';
+import { codigo, enlacesPublicados, leerEnlaces, situacion } from '../manual/trabajos';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const enMemoria = (): Almacenamiento => {
   let copia: string | null = null;
+  let imagenes: Imagenes = {};
   return {
     donde: 'en la prueba',
     leer: async () => copia,
@@ -14,6 +17,8 @@ const enMemoria = (): Almacenamiento => {
     cambio: async () => false,
     bandeja: async () => null,
     fijarBandeja: async () => {},
+    imagenes: async () => imagenes,
+    fijarImagenes: async (todas) => { imagenes = todas; },
   };
 };
 
@@ -153,6 +158,67 @@ it('los indicadores salen de los encargos', async () => {
   expect(valores(d, 'creative')).toEqual([0, 0, 0]);
   expect(d.tareas.filter((x) => x.departamento === 'creative').map((x) => x.estado)).toEqual(['failed']);
 }, 30_000);
+
+it('aprobar el resultado no cierra el encargo: sigue abierto hasta que la persona dice que se publicó', async () => {
+  const { oficina, trabajos } = await oficinaNueva();
+  const { estado, bandeja } = notion();
+  await oficina.proponer(encargo({ revisa: null }), true);
+  let [t] = await trabajos();
+  await oficina.empezar(t.pasos[0].tarea);
+  await oficina.entregar(t.pasos[0].tarea, 'completada', 'Feliz Navidad.', null);
+  const ver = async () => {
+    [t] = await trabajos();
+    await bandeja.sincronizar([t]);
+    const d = crearInstantanea(await oficina.leer(), 'aquí');
+    return {
+      situacion: situacion(t), tarea: d.tareas[0].estado, abiertas: d.indicadores.global[0].valor,
+      decidir: d.aprobaciones.map((a) => a.tipo), agentes: d.agentes.length,
+      notion: /Estado: (.*?) · Departamento/.exec(estado.texto)![1],
+    };
+  };
+  expect(await ver()).toEqual({
+    situacion: 'Texto aprobado, sin publicar', tarea: 'approved', abiertas: 1, decidir: ['Texto aprobado, sin publicar'], agentes: 0,
+    notion: 'Texto aprobado, sin publicar · Responsable: la persona',
+  });
+
+  const borrados: string[] = [];
+  vi.stubGlobal('claude', { use: async () => ({ upload: async () => ({ id: 'img1' }), delete: async (id: string) => { borrados.push(id); } }) });
+  await oficina.agregarImagen(t.id, new File(['x'], 'navidad.png', { type: 'image/png' }));
+  // Guardarla no la aprueba.
+  expect(await ver()).toMatchObject({ situacion: 'Imágenes por aprobar', decidir: ['Imágenes por aprobar'], abiertas: 1 });
+  await oficina.aprobarImagenes(t.id, ['img1']);
+  expect(await ver()).toMatchObject({ situacion: 'Listo para publicar', abiertas: 1 });
+  expect(t.imagenes).toEqual([{ id: 'img1', nombre: 'navidad.png' }]);
+
+  // Decirlo sin enseñar dónde no lo cierra: ni ahora, ni si ya estaba anotado así.
+  await expect(oficina.cerrar(t.id, 'publicar')).rejects.toThrow('hace falta el enlace');
+  const copia = JSON.parse(await oficina.exportar());
+  const eventos = copia.tablas['core.eventos'];
+  eventos.push({ ...eventos.at(-1), id: crypto.randomUUID(), accion: 'publicar', detalle: {}, cuando: '2099-01-01T00:00:00Z' });
+  const otra = await Oficina.abrir(enMemoria());
+  await otra.importar(JSON.stringify(copia));
+  expect(situacion((await otra.leer())!.trabajos[0])).toBe('Texto aprobado, sin publicar');
+
+  await oficina.cerrar(t.id, 'publicar', ['https://example.com/post', 'https://example.com/otro']);
+  expect(await ver()).toMatchObject({ situacion: 'Publicado', tarea: 'completed', abiertas: 0, decidir: [], notion: 'Publicado · Responsable: nadie' });
+  expect(enlacesPublicados(t)).toHaveLength(2);
+  expect(estado.texto).toContain('```plain text\nhttps://example.com/post\nhttps://example.com/otro\n```');
+  const escrituras = estado.escrituras;
+  await ver();
+  expect(estado.escrituras).toBe(escrituras);
+  await oficina.cerrar(t.id, 'reabrir');
+  await oficina.quitarImagen(t.id, 'img1');
+  expect(borrados).toEqual(['img1']);
+  expect(await ver()).toMatchObject({ situacion: 'Texto aprobado, sin publicar', abiertas: 1 });
+  expect(estado.texto).toContain('Ninguna vigente.');
+  await oficina.cerrar(t.id, 'no_publicar');
+  expect(await ver()).toMatchObject({ situacion: 'Terminado', abiertas: 0 });
+}, 30_000);
+
+it('solo acepta como evidencia enlaces completos', () => {
+  expect(leerEnlaces(' https://a.com/1\nhttps://b.com/2 ')).toEqual(['https://a.com/1', 'https://b.com/2']);
+  for (const malo of ['', 'ya está', 'https://a.com ok', 'javascript:alert(1)', 'https://x']) expect(leerEnlaces(malo)).toBeNull();
+});
 
 it('reconoce los enlaces de Notion', () => {
   const id = '0123456789abcdef0123456789abcdef';

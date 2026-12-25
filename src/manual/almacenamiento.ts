@@ -6,6 +6,20 @@ export class Conflicto extends Error {
   }
 }
 
+export interface Imagen {
+  id: string;
+  nombre: string;
+  /** Para qué es: LinkedIn, Instagram… */
+  uso?: string;
+  /** Si es parte de una composición, cuándo se publica. En la lista, las piezas
+      van de izquierda a derecha, que no tiene por qué ser el mismo orden. */
+  turno?: number;
+  /** Texto con el que se publica, si lleva uno propio. */
+  pie?: string;
+}
+/** Las imágenes de cada trabajo, por el id del trabajo. */
+export type Imagenes = Record<string, Imagen[]>;
+
 export interface Almacenamiento {
   donde: string;
   /** Nulo si nunca se guardó nada. Si no se puede saber, falla. */
@@ -17,10 +31,15 @@ export interface Almacenamiento {
   /** Página de Notion de la bandeja compartida, si se eligió una. */
   bandeja(): Promise<string | null>;
   fijarBandeja(pagina: string | null): Promise<void>;
+  /** Qué imágenes tiene cada trabajo. Va aparte de la copia, para que un agente
+      pueda dejar una sin tocar lo demás. */
+  imagenes(): Promise<Imagenes>;
+  fijarImagenes(todas: Imagenes): Promise<void>;
 }
 
 const CLAVE = 'oficina-manual';
 const CLAVE_BANDEJA = 'oficina-bandeja';
+const CLAVE_IMAGENES = 'oficina-imagenes';
 
 export function enNavegador(): Almacenamiento {
   let ultima: string | null = null;
@@ -37,6 +56,8 @@ export function enNavegador(): Almacenamiento {
     async fijarBandeja(pagina) {
       if (pagina) localStorage.setItem(CLAVE_BANDEJA, pagina); else localStorage.removeItem(CLAVE_BANDEJA);
     },
+    async imagenes() { return JSON.parse(localStorage.getItem(CLAVE_IMAGENES) ?? '{}'); },
+    async fijarImagenes(todas) { localStorage.setItem(CLAVE_IMAGENES, JSON.stringify(todas)); },
   };
 }
 
@@ -57,6 +78,7 @@ export function enArtefacto(db: BaseArtefacto): Almacenamiento {
   let trozos = 0;
   const indice = db.doc('oficina/indice');
   const ajuste = db.doc('oficina/bandeja');
+  const imagenes = db.doc('oficina/imagenes');
   const trozo = (rev: string, i: number) => db.doc(`oficina/${rev}-${i}`);
 
   async function leerIndice(): Promise<{ revision: string; trozos: number } | null> {
@@ -97,6 +119,11 @@ export function enArtefacto(db: BaseArtefacto): Almacenamiento {
       return doc.exists ? doc.data().pagina ?? null : null;
     },
     async fijarBandeja(pagina) { await ajuste.set({ pagina }); },
+    async imagenes() {
+      const doc = await imagenes.get();
+      return doc.exists ? doc.data() : {};
+    },
+    async fijarImagenes(todas) { await imagenes.set({ ...todas }); },
   };
 }
 

@@ -36,7 +36,8 @@ npm run piloto:orquestador   # imprime el recorrido completo en JSON
 ## La pantalla
 
 En la oficina, «ChatGPT y Claude» (`#/trabajo`) lleva el modo manual sin tocar
-código: crear, autorizar, copiar el encargo, pegar la respuesta y decidir.
+código: crear, autorizar, copiar el encargo, pegar la respuesta, decidir y
+confirmar que se publicó.
 
 - `src/manual/base.ts` ejecuta en el navegador un Postgres (PGlite, gratuito y
   de código abierto) con las migraciones 0001 y 0002. Las reglas son las mismas;
@@ -52,6 +53,18 @@ código: crear, autorizar, copiar el encargo, pegar la respuesta y decidir.
   estable (`ENC-…`), responsable, estado y resultado. Tras escribir, vuelve a leer
   la página y solo entonces da el encargo por guardado; repetirlo no duplica.
   Manda la oficina: si alguien cambia el estado en Notion, se corrige.
+- Aprobar un resultado no lo publica. El trabajo sigue abierto y pasa por «Texto
+  aprobado, sin publicar», «Imágenes por aprobar» y «Listo para publicar». Solo
+  se cierra como «Publicado» con el enlace de la publicación, que también va a la
+  bandeja, o si la persona dice que no había nada que publicar. Son sucesos en la
+  bitácora (`aprobar_imagenes`, `publicar`, `no_publicar`, `reabrir`); un
+  `publicar` sin enlace no cierra nada. La oficina guarda el enlace, pero no lo
+  abre para comprobarlo, y no publica nada.
+- Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
+  el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
+  nombre, uso?, turno?, pie?}]}`. `uso` las agrupa por red; con `turno`, varias piezas
+  se enseñan unidas, en el orden de la lista, y cada una dice cuándo se publica. Van aparte de la copia de seguridad, que no las incluye. Fuera de
+  Claude no se pueden subir.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
   automática entre agentes.
 

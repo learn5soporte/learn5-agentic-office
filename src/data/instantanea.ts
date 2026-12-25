@@ -4,7 +4,7 @@ import { DEPARTAMENTOS } from '../domain/departamentos';
 import { abierta } from '../domain/tareas';
 import type { Agente, Aprobacion, EstadoTarea, Evento, Indicador, Instantanea, Slug, Tarea } from '../domain/types';
 import type { Estado, Paso, Trabajo } from '../manual/oficina';
-import { SUCESOS, VERBO, esperaCambios } from '../manual/trabajos';
+import { VERBO, esperaCambios, esperaPublicar, situacion, suceso } from '../manual/trabajos';
 import { CONTRATO_DATOS } from './adaptador';
 
 const FUENTE = 'Encargos de la oficina';
@@ -13,6 +13,8 @@ function estadoTarea(t: Trabajo, p: Paso, todos: Trabajo[]): EstadoTarea {
   if (t.estado === 'bloqueado' && p.estado === 'queued') return 'blocked';
   // Una versión que ya se corrigió o se dio por cerrada no espera nada.
   if (p.estado === 'review' && !esperaCambios(t, todos)) return 'completed';
+  // Aprobar el resultado no lo publica: el encargo sigue abierto hasta entonces.
+  if (p === t.pasos[0] && esperaPublicar(t)) return 'approved';
   return p.estado as EstadoTarea;
 }
 
@@ -39,7 +41,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
   })));
 
   const agentes = new Map<string, Agente>();
-  for (const t of tareas.filter((x) => abierta(x) && x.estado !== 'review')) {
+  for (const t of tareas.filter((x) => abierta(x) && !['review', 'approved'].includes(x.estado))) {
     const previo = agentes.get(t.agenteId!);
     agentes.set(t.agenteId!, {
       id: t.agenteId!, nombre: t.responsable, rol: 'Trabaja con tu suscripción', departamento: t.departamento,
@@ -53,7 +55,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
     id: `${t.id}:${i}`,
     actor: estado!.persona,
     entidad: t.nombre,
-    accion: `${SUCESOS[s.accion] ?? s.accion}: ${t.nombre}`
+    accion: `${suceso(s)}: ${t.nombre}`
       + (s.accion === 'iniciar' ? ` (${s.detalle.agente} ${VERBO[s.detalle.accion] ?? s.detalle.accion})` : ''),
     cuando: s.cuando,
     departamento: t.departamento as Slug,
@@ -62,10 +64,12 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
   }))).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
 
   const aprobaciones: Aprobacion[] = trabajos
-    .filter((t) => t.estado === 'propuesto' || esperaCambios(t, trabajos))
+    .filter((t) => t.estado === 'propuesto' || esperaCambios(t, trabajos) || esperaPublicar(t))
     .map((t) => ({
       id: t.id,
-      tipo: t.estado === 'propuesto' ? 'Autorizar el encargo' : 'Pedir la corrección o cerrar',
+      tipo: t.estado === 'propuesto' ? 'Autorizar el encargo'
+        : !esperaPublicar(t) ? 'Pedir la corrección o cerrar'
+          : situacion(t),
       resumen: t.nombre,
       solicitante: estado!.persona,
       departamento: t.departamento as Slug,
@@ -79,7 +83,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
   const contar = (lista: Tarea[]) => [
     ind('tareas_abiertas', 'Tareas abiertas', lista.filter(abierta).length, 'Pasos de los encargos que todavía esperan algo.'),
     ind('en_curso', 'Tomadas, sin respuesta', lista.filter((t) => t.estado === 'running').length, 'Tareas que un agente ya tiene y aún no se han entregado.'),
-    ind('terminadas', 'Tareas cerradas', lista.filter((t) => t.estado === 'completed').length, 'Tareas entregadas y aceptadas, o versiones ya sustituidas.'),
+    ind('terminadas', 'Tareas cerradas', lista.filter((t) => t.estado === 'completed').length, 'Tareas publicadas con su enlace o que no había que publicar, y versiones ya sustituidas.'),
   ];
   const indicadores: Record<string, Indicador[]> = { global: [] };
   for (const d of DEPARTAMENTOS) indicadores[d.slug] = [];
@@ -87,7 +91,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
     for (const d of DEPARTAMENTOS) indicadores[d.slug] = contar(tareas.filter((t) => t.departamento === d.slug));
     indicadores.global = [
       ...contar(tareas),
-      ind('aprobaciones_pendientes', 'Esperan tu decisión', aprobaciones.length, 'Encargos sin autorizar o con cambios por pedir.'),
+      ind('aprobaciones_pendientes', 'Esperan tu decisión', aprobaciones.length, 'Encargos por autorizar, por corregir o por publicar.'),
       ind('costo', 'Gasto en API', Number(estado.costoUsd), 'Lo gastado en llamadas a modelos. En modo manual es cero.', 'USD'),
     ];
     indicadores.lobby = indicadores.global;
