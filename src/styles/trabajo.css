@@ -69,7 +69,8 @@
 .trabajo h4 { margin: 0; font-size: 14px; }
 .panoramica { margin: 0; display: grid; gap: var(--s2); }
 .panoramica > div { display: flex; border-radius: var(--r-sm); overflow: hidden; }
-.panoramica img { flex: 1 1 0; min-width: 0; width: 0; height: auto; display: block; }
+.panoramica img { flex: 1 1 0; min-width: 0; width: 0; aspect-ratio: 3 / 4; object-fit: cover; display: block; }
+.imagenes .texto { font-size: 13.5px; margin: 0; }
 .aprobada { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ok); }
 .imagenes .nombre { font-size: 13px; color: var(--slate); overflow-wrap: anywhere; }
 .texto { margin: 0 0 var(--s2); padding: 12px 14px; background: var(--pearl); border: 1px solid var(--line); border-radius: var(--r-sm); font: inherit; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; }

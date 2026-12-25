@@ -62,7 +62,7 @@ confirmar que se publicó.
   abre para comprobarlo, y no publica nada.
 - Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
   el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
-  nombre, uso?, turno?}]}`. `uso` las agrupa por red; con `turno`, varias piezas
+  nombre, uso?, turno?, pie?}]}`. `uso` las agrupa por red; con `turno`, varias piezas
   se enseñan unidas, en el orden de la lista, y cada una dice cuándo se publica. Van aparte de la copia de seguridad, que no las incluye. Fuera de
   Claude no se pueden subir.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta

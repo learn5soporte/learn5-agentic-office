@@ -499,7 +499,7 @@ function Imagenes({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer 
             {piezas.length > 1 && (
               <figure className="panoramica">
                 <div>{piezas.map((i) => <img key={i.id} src={direccion(i.id)} alt="" />)}</div>
-                <figcaption className="ayuda">Así se ven juntas en el perfil. Publícalas en el orden que indica cada una.</figcaption>
+                <figcaption className="ayuda">Así quedan en el perfil, que recorta un poco los lados. Publícalas en el orden que indica cada una; al descargarlas salen enteras.</figcaption>
               </figure>
             )}
             <ul className="imagenes">
@@ -508,6 +508,7 @@ function Imagenes({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer 
                   <img src={direccion(i.id)} alt={i.nombre} loading="lazy" />
                   {i.turno && <b>Publicar en {i.turno}.º lugar</b>}
                   <span className="nombre">{i.nombre}</span>
+                  {i.pie && <><pre className="texto corto" tabIndex={0} aria-label={`Texto de ${i.nombre}`}>{i.pie}</pre><Copiar texto={i.pie} etiqueta="Copiar su texto" /></>}
                   <div className="acciones">
                     {pendientes.includes(i)
                       ? <button className="boton p" type="button" onClick={() => hacer((o) => o.aprobarImagenes(t.id, [i.id]))}>Aprobar</button>

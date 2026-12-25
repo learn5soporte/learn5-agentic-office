@@ -14,6 +14,8 @@ export interface Imagen {
   /** Si es parte de una composición, cuándo se publica. En la lista, las piezas
       van de izquierda a derecha, que no tiene por qué ser el mismo orden. */
   turno?: number;
+  /** Texto con el que se publica, si lleva uno propio. */
+  pie?: string;
 }
 /** Las imágenes de cada trabajo, por el id del trabajo. */
 export type Imagenes = Record<string, Imagen[]>;
