@@ -5,7 +5,8 @@ import type { Almacenamiento, Imagen, Imagenes } from './almacenamiento';
 import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
-import { leerEnlaces, type Cierre } from './trabajos';
+import type { Propuesta } from './propuestas';
+import { leerEnlaces, porDecidir, recibidas, textoEncargo } from './trabajos';
 
 const ACCIONES = ['redactar', 'revisar'];
 
@@ -14,7 +15,10 @@ export interface NuevoTrabajo {
   clave: string;
   titulo: string;
   instrucciones: string;
+  /** Qué tiene que quedar hecho para darlo por entregado. */
+  entregables?: string;
   departamento: string;
+  /** Un agente o la persona que lleva la oficina. */
   redacta: string;
   /** Nulo si no lo revisa otro agente. */
   revisa: string | null;
@@ -31,7 +35,7 @@ export interface Paso {
   salida: { texto: string } | null;
 }
 
-export interface Suceso { accion: string; cuando: string; detalle: Record<string, any> }
+export interface Suceso { entidad: string; accion: string; cuando: string; detalle: Record<string, any> }
 
 export interface Trabajo {
   id: string;
@@ -72,11 +76,22 @@ const CONSULTA = `
         from core.orq_pasos p left join core.orq_pasos a on a.tarea_id = p.depende_de
         where p.flujo_id = f.id),
       'historial', (select json_agg(json_build_object(
-          'accion', e.accion, 'cuando', e.cuando, 'detalle', e.detalle) order by e.cuando)
+          'entidad', e.entidad_id, 'accion', e.accion, 'cuando', e.cuando, 'detalle', e.detalle) order by e.cuando)
         from core.eventos e where e.entidad in ('orq_flujo', 'orq_paso') and (e.entidad_id = f.id
           or e.entidad_id in (select tarea_id from core.orq_pasos where flujo_id = f.id)))
     ) order by f.creado desc), '[]') from core.orq_flujos f)
   ) as estado from core.orq_control c`;
+
+/** Si la persona eligió una versión posterior, esa es la que vale. La primera
+    sigue en la base y en el historial. */
+function conAdoptadas(t: Trabajo): Trabajo {
+  const vigente = (p: Paso) => {
+    const adoptada = t.historial.filter((s) => s.accion === 'adoptar' && s.detalle.tarea === p.tarea).at(-1);
+    return p.salida && adoptada ? { texto: adoptada.detalle.texto as string } : p.salida;
+  };
+  const salidas = t.pasos.map(vigente);
+  return { ...t, pasos: t.pasos.map((p, i) => ({ ...p, salida: salidas[i], previa: p.previa && salidas[i - 1] })) };
+}
 
 export class Oficina {
   private usuario: string | null = null;
@@ -114,7 +129,7 @@ export class Oficina {
       const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario, CONSULTA);
       return {
         ...estado,
-        trabajos: estado.trabajos.map((t) => ({ ...t, imagenes: this.imagenes[t.id] ?? [] })),
+        trabajos: estado.trabajos.map((t) => conAdoptadas({ ...t, imagenes: this.imagenes[t.id] ?? [] })),
       };
     });
   }
@@ -161,23 +176,36 @@ export class Oficina {
     const comun = { departamento: t.departamento, modelo: 'suscripción propia', costo_max_usd: 0.01 };
     const pasos: unknown[] = [{
       ...comun, titulo: t.titulo, agente: t.redacta, accion: 'redactar',
-      entrada: { instrucciones: t.instrucciones, ...t.correccion },
+      entrada: { instrucciones: t.instrucciones, ...(t.entregables && { entregables: t.entregables }), ...t.correccion },
     }];
     if (t.revisa) {
       pasos.push({
         ...comun, titulo: `Revisar: ${t.titulo}`, agente: t.revisa, accion: 'revisar', depende_de: 1,
         entrada: {
           instrucciones: 'Comprueba si el resultado cumple el encargo original. Di primero si lo apruebas; si no, enumera los cambios concretos que necesita.',
-          encargo_original: t.instrucciones,
+          encargo_original: textoEncargo(t),
         },
       });
     }
     return this.cambiar(async () => {
+      // Una persona también puede ser responsable: se le da permiso la primera vez.
+      if (!AGENTES.some((a) => a.nombre === t.redacta)
+        && !(await this.pedir('select 1 from core.orq_permisos where agente = $1 and accion = $2', [t.redacta, 'redactar'])).length) {
+        await this.pedir('select core.orq_permitir($1, $2, true)', [t.redacta, 'redactar']);
+      }
       const [{ id }] = await this.pedir<{ id: string }>(
         'select core.orq_proponer($1, $2, $3, $4, $5) as id',
         [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
       if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
+      return id;
     });
+  }
+
+  /** Registra lo que un agente propuso en Notion. Descartarlo también queda
+      registrado, para que no se vuelva a proponer. */
+  async registrar(p: Propuesta, decision: 'autorizar' | 'descartar') {
+    const id = await this.proponer(p.trabajo, decision === 'autorizar');
+    if (decision === 'descartar') await this.cancelar(id);
   }
 
   autorizar(trabajo: string) {
@@ -209,16 +237,48 @@ export class Oficina {
       values (auth.uid()::text, 'orq_flujo', $1, 'archivar')`, [trabajo]));
   }
 
-  /** Lo que la persona dice que pasó con un trabajo aprobado. Aquí no se
-      publica nada: se anota, y publicado exige decir dónde. */
-  cerrar(trabajo: string, cierre: Cierre, enlaces: string[] = []) {
+  /** Anota lo que llegó de Notion. Solo lo que es distinto de lo último. */
+  recibir(respuestas: Record<string, string>) {
     return this.cambiar(async () => {
-      if (cierre === 'publicar' && !leerEnlaces(enlaces.join('\n'))) {
-        throw new Error('Para darlo por publicado hace falta el enlace de la publicación.');
+      const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario!, CONSULTA);
+      for (const t of estado.trabajos) {
+        for (const p of t.pasos) {
+          const texto = respuestas[p.tarea];
+          if (texto && recibidas(t, p).at(-1) !== texto) await this.anotar(t.id, 'recibir', { tarea: p.tarea, agente: p.agente, texto });
+        }
       }
-      await this.anotar(trabajo, cierre, enlaces.length ? { enlaces } : {});
     });
   }
+
+  /** Decide sobre una versión que llegó después de aceptar otra. */
+  resolverVersion(t: Trabajo, p: Paso, decision: 'adoptar' | 'conservar') {
+    const texto = porDecidir(t, p);
+    return this.cambiar(() => this.anotar(t.id, decision, { tarea: p.tarea, texto }));
+  }
+
+  /** Responde a un agente que no podía seguir. Vuelve a ser su turno. */
+  desbloquear(t: Trabajo, p: Paso, respuesta: string) {
+    const motivo = porDecidir(t, p);
+    return this.cambiar(() => this.anotar(t.id, 'desbloquear', { tarea: p.tarea, motivo, respuesta }));
+  }
+
+  /* Lo que la persona dice que pasó con un trabajo aprobado. Aquí no se publica
+     ni se envía nada: se anota, y nada se da por hecho sin evidencia. */
+  publicado(trabajo: string, enlaces: string[]) {
+    return this.cambiar(async () => {
+      if (!leerEnlaces(enlaces.join('\n'))) throw new Error('Para darlo por publicado hace falta el enlace de la publicación.');
+      await this.anotar(trabajo, 'publicar', { enlaces });
+    });
+  }
+
+  entregado(trabajo: string, evidencia: string) {
+    return this.cambiar(async () => {
+      if (!evidencia.trim()) throw new Error('Para darlo por entregado hace falta la evidencia.');
+      await this.anotar(trabajo, 'entregar', { evidencia: evidencia.trim() });
+    });
+  }
+
+  reabrir(trabajo: string) { return this.cambiar(() => this.anotar(trabajo, 'reabrir', {})); }
 
   aprobarImagenes(trabajo: string, imagenes: string[]) {
     return this.cambiar(() => this.anotar(trabajo, 'aprobar_imagenes', { imagenes }));

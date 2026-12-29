@@ -17,7 +17,8 @@ it('lleva un encargo de ChatGPT a Claude desde la pantalla, y sobrevive a una re
   await escribir('Tu nombre', 'Persona');
   fireEvent.click(await boton('Crear oficina'));
   await escribir('Título', 'Guion');
-  await escribir('Qué hay que hacer', 'Escribe un guion.');
+  await escribir('Objetivo y qué hay que hacer', 'Escribe un guion.');
+  await escribir('Entregables', 'Un guion de una página.');
   fireEvent.click(await boton('Crear y autorizar'));
 
   fireEvent.click(await boton('Empezar: ChatGPT redacta'));
@@ -63,7 +64,8 @@ it('el resto de la oficina refleja los encargos reales, y se encarga desde cada 
   fireEvent.click(await screen.findByRole('link', { name: 'Nuevo encargo' }));
   expect(await screen.findByLabelText('Departamento')).toHaveValue('growth');
   await escribir('Título', 'Lista de prospectos');
-  await escribir('Qué hay que hacer', 'Busca diez.');
+  await escribir('Objetivo y qué hay que hacer', 'Busca diez.');
+  await escribir('Entregables', 'Una lista.');
   fireEvent.click(await boton('Crear y autorizar'));
   fireEvent.click(await boton('Empezar: ChatGPT redacta'));
   await screen.findByLabelText('Encargo');

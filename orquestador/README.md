@@ -52,14 +52,25 @@ confirmar que se publicó.
   donde ChatGPT y Claude los leen y dejan su resultado. Cada uno tiene un código
   estable (`ENC-…`), responsable, estado y resultado. Tras escribir, vuelve a leer
   la página y solo entonces da el encargo por guardado; repetirlo no duplica.
-  Manda la oficina: si alguien cambia el estado en Notion, se corrige.
-- Aprobar un resultado no lo publica. El trabajo sigue abierto y pasa por «Texto
-  aprobado, sin publicar», «Imágenes por aprobar» y «Listo para publicar». Solo
-  se cierra como «Publicado» con el enlace de la publicación, que también va a la
-  bandeja, o si la persona dice que no había nada que publicar. Son sucesos en la
-  bitácora (`aprobar_imagenes`, `publicar`, `no_publicar`, `reabrir`); un
-  `publicar` sin enlace no cierra nada. La oficina guarda el enlace, pero no lo
-  abre para comprobarlo, y no publica nada.
+  Manda la oficina: si alguien cambia el estado en Notion, se corrige. Se pone al
+  día al abrir cualquier pantalla, tras cada cambio y al volver a la pestaña; con
+  la oficina cerrada no se mueve nada.
+- Lo que llega de Notion se anota en la bitácora (`recibir`) antes de que la
+  persona decida, y el estado pasa a «Respuesta por aceptar». Si un agente cambia
+  un resultado ya aceptado, la oficina no lo pisa: enseña la versión nueva y la
+  persona elige (`adoptar` o `conservar`). Si empieza su respuesta con
+  `BLOQUEADO`, el encargo se marca así y la respuesta de la persona vuelve a su
+  hueco (`desbloquear`).
+- `src/manual/propuestas.ts` lee los encargos que nacen fuera de la oficina: un
+  bloque `Propuesta CÓDIGO:` en la bandeja con título, departamento, responsable,
+  revisor y entregables. No existe como encargo hasta que la persona lo registra;
+  el código evita registrarlo dos veces, y descartarlo también queda escrito.
+- El responsable puede ser un agente o la persona que lleva la oficina.
+- Aprobar un resultado no lo entrega. Solo se cierra como «Publicado» con los
+  enlaces, o como «Entregado» diciendo dónde está la evidencia, que también va a
+  la bandeja. Son sucesos en la bitácora (`aprobar_imagenes`, `publicar`,
+  `entregar`, `reabrir`); sin evidencia no cierran nada. La oficina guarda la
+  evidencia, pero no la comprueba, y no publica ni envía nada.
 - Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
   el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
   nombre, uso?, turno?, pie?}]}`. `uso` las agrupa por red; con `turno`, varias piezas

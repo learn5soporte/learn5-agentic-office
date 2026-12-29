@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ProveedorDatos, useDatos } from './data/provider';
+import { ProveedorBandeja } from './data/bandeja';
 import type { Adaptador } from './data/adaptador';
 import { Cabecera } from './app/Cabecera';
 import { Lateral } from './app/Lateral';
@@ -53,7 +54,9 @@ function Oficina() {
 export default function App({ fabrica }: { fabrica?: () => Adaptador }) {
   return (
     <ProveedorDatos fabrica={fabrica}>
-      <HashRouter><Oficina /></HashRouter>
+      {/* Con datos de ejemplo no hay oficina que poner al día. */}
+      {fabrica ? <HashRouter><Oficina /></HashRouter>
+        : <ProveedorBandeja><HashRouter><Oficina /></HashRouter></ProveedorBandeja>}
     </ProveedorDatos>
   );
 }
