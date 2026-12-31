@@ -6,7 +6,10 @@ import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
 import type { Propuesta } from './propuestas';
-import { leerEnlaces, porDecidir, recibidas, textoEncargo } from './trabajos';
+import {
+  conVersiones, entregablesDe, faltaEvidencia, porDecidir, recibidas, revisadoPor, textoEncargo, versionActual, versionDeclarada,
+  versionRevisada,
+} from './trabajos';
 
 const ACCIONES = ['redactar', 'revisar'];
 
@@ -17,6 +20,8 @@ export interface NuevoTrabajo {
   instrucciones: string;
   /** Qué tiene que quedar hecho para darlo por entregado. */
   entregables?: string;
+  /** Dónde se publicará. Cada sitio pide su propio enlace. */
+  publicarEn?: string[];
   departamento: string;
   /** Un agente o la persona que lleva la oficina. */
   redacta: string;
@@ -33,6 +38,12 @@ export interface Paso {
   entrada: Record<string, any>;
   previa: { texto: string } | null;
   salida: { texto: string } | null;
+  /** Los textos distintos que ha tenido, en orden. La primera es la 1. */
+  versiones: string[];
+  /** Cuál vale, o nulo si ninguna está aceptada. */
+  version: number | null;
+  /** Ya se había revisado, pero el resultado cambió después. */
+  reabierta: boolean;
 }
 
 export interface Suceso { entidad: string; accion: string; cuando: string; detalle: Record<string, any> }
@@ -82,17 +93,6 @@ const CONSULTA = `
     ) order by f.creado desc), '[]') from core.orq_flujos f)
   ) as estado from core.orq_control c`;
 
-/** Si la persona eligió una versión posterior, esa es la que vale. La primera
-    sigue en la base y en el historial. */
-function conAdoptadas(t: Trabajo): Trabajo {
-  const vigente = (p: Paso) => {
-    const adoptada = t.historial.filter((s) => s.accion === 'adoptar' && s.detalle.tarea === p.tarea).at(-1);
-    return p.salida && adoptada ? { texto: adoptada.detalle.texto as string } : p.salida;
-  };
-  const salidas = t.pasos.map(vigente);
-  return { ...t, pasos: t.pasos.map((p, i) => ({ ...p, salida: salidas[i], previa: p.previa && salidas[i - 1] })) };
-}
-
 export class Oficina {
   private usuario: string | null = null;
   private cola: Promise<unknown> = Promise.resolve();
@@ -124,14 +124,16 @@ export class Oficina {
 
   /** Nulo si todavía no se ha creado la organización. */
   leer(): Promise<Estado | null> {
-    return this.enCola(async () => {
-      if (!this.usuario) return null;
-      const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario, CONSULTA);
-      return {
-        ...estado,
-        trabajos: estado.trabajos.map((t) => conAdoptadas({ ...t, imagenes: this.imagenes[t.id] ?? [] })),
-      };
-    });
+    return this.enCola(() => this.estado());
+  }
+
+  private async estado(): Promise<Estado | null> {
+    if (!this.usuario) return null;
+    const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario, CONSULTA);
+    return {
+      ...estado,
+      trabajos: estado.trabajos.map((t) => conVersiones({ ...t, imagenes: this.imagenes[t.id] ?? [] })),
+    };
   }
 
   /** Trae lo que se haya guardado desde otra pestaña o dispositivo. */
@@ -176,14 +178,15 @@ export class Oficina {
     const comun = { departamento: t.departamento, modelo: 'suscripción propia', costo_max_usd: 0.01 };
     const pasos: unknown[] = [{
       ...comun, titulo: t.titulo, agente: t.redacta, accion: 'redactar',
-      entrada: { instrucciones: t.instrucciones, ...(t.entregables && { entregables: t.entregables }), ...t.correccion },
+      entrada: { instrucciones: t.instrucciones, ...(t.entregables && { entregables: t.entregables }),
+        ...(t.publicarEn?.length && { publicar_en: t.publicarEn }), ...t.correccion },
     }];
     if (t.revisa) {
       pasos.push({
         ...comun, titulo: `Revisar: ${t.titulo}`, agente: t.revisa, accion: 'revisar', depende_de: 1,
         entrada: {
           instrucciones: 'Comprueba si el resultado cumple el encargo original. Di primero si lo apruebas; si no, enumera los cambios concretos que necesita.',
-          encargo_original: textoEncargo(t),
+          encargo_original: textoEncargo({ ...t, publicar_en: t.publicarEn }),
         },
       });
     }
@@ -222,8 +225,25 @@ export class Oficina {
   }
 
   entregar(tarea: string, estado: EstadoResultado, texto: string, motivo: string | null) {
-    return this.cambiar(() => this.pedir('select core.orq_entregar($1, $2, $3, $4)',
-      [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]));
+    return this.cambiar(async () => {
+      const t = (await this.estado())?.trabajos.find((x) => x.pasos.some((p) => p.tarea === tarea));
+      const paso = t?.pasos.find((p) => p.tarea === tarea);
+      const revisado = t && paso && revisadoPor(t, paso);
+      const sobre = revisado?.version;
+      const recibida = t?.historial.filter((s) => s.accion === 'recibir' && s.detalle.tarea === tarea && s.detalle.texto === texto).at(-1);
+      const otra = revisado && recibida && versionRevisada(t, revisado, recibida);
+      if (revisado && otra && otra !== sobre) {
+        throw new Error(`Esa revisión es de la versión ${otra}, y ahora vale la ${sobre}. Hay que volver a revisar.`);
+      }
+      if (paso?.reabierta) {
+        if (estado === 'fallida') throw new Error('Ya hay un resultado: acepta la revisión nueva o pide cambios.');
+        await this.anotar(t!.id, estado === 'completada' ? 'aceptar_revision' : 'rechazar_revision', { tarea, texto, sobre });
+        return;
+      }
+      await this.pedir('select core.orq_entregar($1, $2, $3, $4)',
+        [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]);
+      if (revisado && estado !== 'fallida') await this.anotar(t!.id, 'revisar_version', { tarea, sobre });
+    });
   }
 
   cancelar(trabajo: string) {
@@ -237,15 +257,20 @@ export class Oficina {
       values (auth.uid()::text, 'orq_flujo', $1, 'archivar')`, [trabajo]));
   }
 
-  /** Anota lo que llegó de Notion. Solo lo que es distinto de lo último. */
+  /** Anota lo que llegó de Notion. Solo lo que es distinto de lo último. Una
+      revisión queda ligada a la versión que dice, o a la que había al leerla. */
   recibir(respuestas: Record<string, string>) {
     return this.cambiar(async () => {
-      const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario!, CONSULTA);
-      for (const t of estado.trabajos) {
-        for (const p of t.pasos) {
-          const texto = respuestas[p.tarea];
-          if (texto && recibidas(t, p).at(-1) !== texto) await this.anotar(t.id, 'recibir', { tarea: p.tarea, agente: p.agente, texto });
-        }
+      const ids = (await this.estado())!.trabajos.flatMap((t) => t.pasos.map((_, i) => [t.id, i] as const));
+      for (const [id, i] of ids) {
+        const t = (await this.estado())!.trabajos.find((x) => x.id === id)!;
+        const p = t.pasos[i];
+        const texto = respuestas[p.tarea];
+        if (!texto || recibidas(t, p).at(-1) === texto) continue;
+        const revisado = revisadoPor(t, p);
+        const declarada = revisado && versionDeclarada(texto);
+        await this.anotar(id, 'recibir', { tarea: p.tarea, agente: p.agente, texto,
+          ...(revisado && { sobre: declarada ?? versionActual(t, revisado) ?? 1, declarada: !!declarada }) });
       }
     });
   }
@@ -263,18 +288,23 @@ export class Oficina {
   }
 
   /* Lo que la persona dice que pasó con un trabajo aprobado. Aquí no se publica
-     ni se envía nada: se anota, y nada se da por hecho sin evidencia. */
-  publicado(trabajo: string, enlaces: string[]) {
+     ni se envía nada: se anota, entregable por entregable, y con evidencia. */
+  anotarEvidencia(trabajo: string, entregable: string, evidencia: string) {
     return this.cambiar(async () => {
-      if (!leerEnlaces(enlaces.join('\n'))) throw new Error('Para darlo por publicado hace falta el enlace de la publicación.');
-      await this.anotar(trabajo, 'publicar', { enlaces });
+      const t = (await this.estado())!.trabajos.find((x) => x.id === trabajo);
+      const e = t?.estado === 'completado' && entregablesDe(t).find((x) => x.clave === entregable);
+      if (!e) throw new Error('Ese entregable no está pendiente.');
+      const falta = faltaEvidencia(e, evidencia);
+      if (falta) throw new Error(falta);
+      await this.anotar(trabajo, 'evidencia', { entregable, evidencia: evidencia.trim() });
     });
   }
 
-  entregado(trabajo: string, evidencia: string) {
+  /** Un entregable que al final no se hará. Se dice por qué. */
+  descartarEntregable(trabajo: string, entregable: string, motivo: string) {
     return this.cambiar(async () => {
-      if (!evidencia.trim()) throw new Error('Para darlo por entregado hace falta la evidencia.');
-      await this.anotar(trabajo, 'entregar', { evidencia: evidencia.trim() });
+      if (!motivo.trim()) throw new Error('Di por qué no se hará.');
+      await this.anotar(trabajo, 'descartar_entregable', { entregable, motivo: motivo.trim() });
     });
   }
 

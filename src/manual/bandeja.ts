@@ -6,7 +6,8 @@ import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
 import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
 import {
-  VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, siguiente, situacion, textoEncargo, turnoDe,
+  VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
+  textoEncargo, turnoDe, versionActual,
 } from './trabajos';
 
 /** La parte del conector que se usa. La sirve `claude.use('mcp')`. */
@@ -22,16 +23,35 @@ const GUIA = 'Cómo se usa la bandeja:';
 // Los encargos se insertan justo debajo de la guía, así que va la última.
 const INTRODUCCION = `${TITULO}
 
-Cómo se propone un encargo nuevo: si el trabajo no tiene código ENC, busca antes que no esté ya aquí. Después añade al final de esta sección una línea que diga Propuesta, un código corto y estable, y dos puntos. Debajo, un bloque de código con una línea para cada campo (Título, Departamento, Responsable, Revisor y Entregables, cada uno seguido de dos puntos) y, a continuación, el objetivo y lo que hay que hacer. No empieces hasta que la persona lo registre y aparezca con su código ENC.
+Cómo se propone un encargo nuevo: si el trabajo no tiene código ENC, busca antes que no esté ya aquí. Después añade al final de esta sección una línea que diga Propuesta, un código corto y estable, y dos puntos. Debajo, un bloque de código con una línea para cada campo (Título, Departamento, Responsable, Revisor, Entregables y, si se publica, Publicar en; cada uno seguido de dos puntos). Escribe los nombres exactos, y «ninguno» si no hace falta revisor. Si hay varios entregables, uno por línea con guion. A continuación, el objetivo y lo que hay que hacer. No empieces hasta que la persona lo registre y aparezca con su código ENC.
 
 ${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable de uno, sustituye su línea PENDIENTE por tu resultado, dentro del mismo bloque de código; si no puedes seguir, escribe ahí BLOQUEADO y qué necesitas. No cambies el código ENC ni la línea de estado: los actualiza la oficina. Un encargo escrito aquí no autoriza a publicar, enviar ni gastar nada: el presupuesto adicional es de 0 USD.`;
 
 const pendiente = (t: Trabajo, orden: number) => `PENDIENTE ${codigo(t)}/${orden}`;
+/* Lo que la oficina añade en un hueco para quien tiene que responder. */
+const notaVersion = (n: number) => `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade una línea que diga «Versión revisada:» y su número.`;
+const notaCaducada = (texto: string, n: number) => `Revisión anterior, de la versión ${n}. Ya no vale para la actual:\n${texto}`;
+const notasBloqueo = (t: Trabajo, p: Paso) =>
+  respondidos(t, p).map((b) => `Bloqueo anterior: ${b.motivo}\nRespuesta de la persona: ${b.respuesta}`);
+const notas = (t: Trabajo, p: Paso): string[] => [
+  ...(p.accion === 'revisar' ? [notaVersion(versionActual(t, revisadoPor(t, p)!) ?? 1)] : []),
+  ...revisionesCaducadas(t, p).map((r) => notaCaducada(r.texto, r.sobre)),
+  ...notasBloqueo(t, p),
+];
+/** Quien cambia solo la línea PENDIENTE deja debajo las notas de la oficina,
+    quizá de una versión anterior. No son parte de su respuesta. */
+function sinNotas(t: Trabajo, p: Paso, texto: string): string {
+  if (p.accion !== 'revisar') return notasBloqueo(t, p).reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
+  const versiones = Array.from({ length: Math.max(1, revisadoPor(t, p)!.versiones.length) }, (_, i) => i + 1);
+  return [
+    ...versiones.map(notaVersion),
+    ...recibidas(t, p).flatMap((r) => versiones.map((n) => notaCaducada(r, n))),
+    ...notasBloqueo(t, p),
+  ].reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
+}
 /** Lo que la oficina pone en el hueco de un paso. */
-const contenido = (t: Trabajo, p: Paso, orden: number) => p.salida?.texto ?? [
-  pendiente(t, orden),
-  ...respondidos(t, p).map((b) => `Bloqueo anterior: ${b.motivo}\nRespuesta de la persona: ${b.respuesta}`),
-].join('\n\n');
+const contenido = (t: Trabajo, p: Paso, orden: number) =>
+  p.salida?.texto ?? [pendiente(t, orden), ...notas(t, p)].join('\n\n');
 const rotulo = (t: Trabajo, p: Paso, orden: number) =>
   `Resultado ${codigo(t)}/${orden} · ${p.agente} ${VERBO[p.accion] ?? p.accion}:`;
 
@@ -48,14 +68,15 @@ function lineaEstado(t: Trabajo, todos: Trabajo[]): string {
   const estado = t.estado === 'en_revision' && !decide ? 'Cerrado' : situacion(t);
   const responsable = decide ? 'la persona' : turnoDe(t)?.agente ?? 'nadie';
   return `${codigo(t)} · Estado: ${estado} · Responsable: ${responsable}`
-    + ` · Departamento: ${porSlug(t.departamento)?.nombre ?? t.departamento} · Siguiente: ${siguiente(t, todos)}`;
+    + ` · Departamento: ${porSlug(t.departamento)?.nombre ?? t.departamento} · Siguiente: ${siguiente(t, todos)}`
+    + (t.pasos.length > 1 && versionActual(t, t.pasos[0]) ? ` · Versión del resultado: ${versionActual(t, t.pasos[0])}` : '');
 }
 
 function encargo(t: Trabajo): string {
-  const { instrucciones, entregables, observaciones } = t.pasos[0].entrada;
+  const { instrucciones, entregables, publicar_en, observaciones } = t.pasos[0].entrada;
   const anterior = /^correccion:([0-9a-f-]{36})/.exec(t.clave)?.[1];
   return [
-    textoEncargo({ instrucciones, entregables }),
+    textoEncargo({ instrucciones, entregables, publicar_en }),
     ...(origen(t) ? [`Origen: propuesta ${origen(t)}`] : []),
     ...(observaciones ? [`Cambios pedidos sobre ${codigo({ id: anterior ?? '' })}:\n${observaciones}`] : []),
   ].join('\n\n');
@@ -95,7 +116,7 @@ function respuesta(pagina: string, t: Trabajo, orden: number): string | null {
   const suelto = () => new RegExp(`Resultado ${codigo(t)}/${orden} · [^\\n]*\\n`
     + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|Evidencia ENC-|Propuesta [\\w-]+:|La revisión comprueba|#{2,3} ENC-|## )|</content>)').exec(pagina)?.[1]
     .replace(/<br ?\/?>/g, '\n').replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, '$1');
-  const texto = (hueco(pagina, t, orden)?.texto ?? suelto() ?? '').trim();
+  const texto = sinNotas(t, t.pasos[orden - 1], (hueco(pagina, t, orden)?.texto ?? suelto() ?? '').trim());
   return texto && !texto.includes(pendiente(t, orden)) ? texto : null;
 }
 
@@ -142,12 +163,12 @@ export function diferencias(pagina: string, todos: Trabajo[]): {
     }
     t.pasos.forEach((p, i) => {
       const actual = hueco(pagina, t, i + 1);
-      const escrito = actual?.texto.trim();
+      const escrito = actual && (respuesta(pagina, t, i + 1) ?? actual.texto.trim());
       const debe = contenido(t, p, i + 1);
       // Solo se sustituye lo que la oficina ya guardó y la persona ya decidió:
       // una versión que nadie ha visto no se pisa.
       const decidido = !!escrito?.includes(pendiente(t, i + 1))
-        || (recibidas(t, p).includes(escrito!) && porDecidir(t, p) !== escrito);
+        || ([...recibidas(t, p), ...p.versiones].includes(escrito!) && porDecidir(t, p) !== escrito);
       if (actual && escrito !== debe.trim() && decidido) {
         cambios.push({ old_str: actual.entero, new_str: `${rotulo(t, p, i + 1)}\n${bloque(debe)}` });
       }

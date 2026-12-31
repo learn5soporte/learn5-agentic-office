@@ -66,11 +66,21 @@ confirmar que se publicó.
   revisor y entregables. No existe como encargo hasta que la persona lo registra;
   el código evita registrarlo dos veces, y descartarlo también queda escrito.
 - El responsable puede ser un agente o la persona que lleva la oficina.
-- Aprobar un resultado no lo entrega. Solo se cierra como «Publicado» con los
-  enlaces, o como «Entregado» diciendo dónde está la evidencia, que también va a
-  la bandeja. Son sucesos en la bitácora (`aprobar_imagenes`, `publicar`,
-  `entregar`, `reabrir`); sin evidencia no cierran nada. La oficina guarda la
-  evidencia, pero no la comprueba, y no publica ni envía nada.
+- Cada texto distinto de un paso es una versión, y una revisión vale solo para la
+  versión que revisó: la que declara («Versión revisada: 2») o, si no lo dice, la
+  vigente al recibirla. Si después se adopta otra versión, la revisión queda en
+  el historial, el encargo se reabre y vuelve a ser el turno de quien revisa
+  (`revisar_version`, `aceptar_revision`, `rechazar_revision`). La base no
+  rehace el paso ya cerrado: el estado vigente se calcula con los sucesos en
+  `conVersiones` (`src/manual/trabajos.ts`).
+- Un responsable, revisor o departamento que no se reconoce en una propuesta se
+  señala y no deja registrarla. «ninguno» es la forma de no pedir revisor.
+- Aprobar un resultado no lo entrega. Cada entregable, y cada canal donde se
+  publica, se cierra con su propia evidencia (`evidencia`) o diciendo por qué no
+  se hará (`descartar_entregable`). Con una parte, el encargo dice «Entrega
+  parcial» y sigue abierto. En un canal, la evidencia es un enlace de ese sitio
+  por cada publicación. La oficina comprueba la forma del enlace, no que la
+  publicación exista, y no publica ni envía nada.
 - Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
   el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
   nombre, uso?, turno?, pie?}]}`. `uso` las agrupa por red; con `turno`, varias piezas

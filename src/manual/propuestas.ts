@@ -7,41 +7,60 @@ import type { NuevoTrabajo, Trabajo } from './oficina';
 export interface Propuesta {
   codigo: string;
   trabajo: NuevoTrabajo;
-  /** Lo que no trae y hace falta para registrarla. */
-  faltan: string[];
+  /** Lo que hay que arreglar en Notion antes de registrarla. */
+  problemas: string[];
 }
 
 export const clavePropuesta = (codigo: string) => `propuesta:${codigo.toUpperCase()}`;
 /** El código con el que se propuso un encargo, si nació así. */
 export const origen = (t: Pick<Trabajo, 'clave'>) => /^propuesta:(.+)$/.exec(t.clave)?.[1] ?? null;
 
-const CAMPO = /^(Título|Departamento|Responsable|Revisor|Entregables):[ \t]*(.*)$/i;
+const CAMPO = /^(Título|Departamento|Responsable|Revisor|Entregables|Publicar en):[ \t]*(.*)$/i;
+/** Los sitios donde se publica, separados por comas y sin repetir. */
+export const canales = (texto: string) => texto.split(',').map((c) => c.trim())
+  .filter((c, i, todos) => c && todos.findIndex((o) => igual(o, c)) === i);
 const igual = (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' }) === 0;
 
-/** `persona`: quien lleva la oficina; se encarga de lo que no es de un agente. */
+/** `persona`: quien lleva la oficina. Un nombre que no se reconoce no se
+    adivina: se dice, y la propuesta no se puede registrar hasta corregirlo. */
 export function leerPropuesta(codigo: string, texto: string, persona: string): Propuesta {
   const campos: Record<string, string> = {};
   const lineas = texto.trim().split('\n');
+  let ultimo = '';
   while (lineas.length) {
-    const campo = CAMPO.exec(lineas[0].trim());
-    if (!campo && lineas[0].trim()) break;
-    if (campo) campos[campo[1].toLowerCase()] = campo[2].trim();
+    const linea = lineas[0].trim();
+    const campo = CAMPO.exec(linea);
+    if (campo) campos[ultimo = campo[1].toLowerCase()] = campo[2].trim();
+    // Los entregables pueden ir en varias líneas, cada una con su guion.
+    else if (ultimo === 'entregables' && /^(?:[-*•]|\d+[.)])\s/.test(linea)) campos.entregables = `${campos.entregables}\n${linea}`.trim();
+    else if (linea) break;
     lineas.shift();
   }
-  const agente = (nombre = '') => AGENTES.find((a) => igual(a.nombre, nombre))?.nombre;
+  const { título = '', responsable = '', revisor = '', entregables = '' } = campos;
+  const quien = (nombre: string) => (igual(nombre, persona) || igual(nombre, 'la persona')
+    ? persona : AGENTES.find((a) => igual(a.nombre, nombre))?.nombre);
+  const nombres = [...AGENTES.map((a) => a.nombre), persona].join(', ');
   const dep = DEPTOS_SIN_LOBBY.find((d) => [d.nombre, d.rotulo, d.slug].some((n) => igual(n, campos.departamento ?? '')));
-  const redacta = agente(campos.responsable) ?? persona;
-  const revisa = agente(campos.revisor) ?? null;
+  const redacta = quien(responsable);
+  const nadie = igual(revisor, 'ninguno');
+  const revisa = quien(revisor);
   const instrucciones = lineas.join('\n').trim();
   return {
     codigo,
     trabajo: {
-      clave: clavePropuesta(codigo), titulo: campos['título'] ?? '', instrucciones, entregables: campos.entregables,
-      departamento: dep?.slug ?? '', redacta, revisa: revisa === redacta ? null : revisa,
+      clave: clavePropuesta(codigo), titulo: título, instrucciones, entregables,
+      publicarEn: canales(campos['publicar en'] ?? ''),
+      departamento: dep?.slug ?? '', redacta: redacta ?? responsable,
+      // La persona siempre decide al final: como revisora no es un paso aparte.
+      revisa: revisa && revisa !== persona ? revisa : null,
     },
-    faltan: [
-      ...(campos['título'] ? [] : ['Título']), ...(dep ? [] : ['Departamento']), ...(campos.responsable ? [] : ['Responsable']),
-      ...(campos.entregables ? [] : ['Entregables']), ...(instrucciones ? [] : ['el encargo']),
+    problemas: [
+      ...(título ? [] : ['falta el título']),
+      ...(dep ? [] : [campos.departamento ? `«${campos.departamento}» no es un departamento` : 'falta el departamento']),
+      ...(redacta ? [] : [responsable ? `«${responsable}» no es un responsable conocido (${nombres})` : 'falta el responsable']),
+      ...(revisa || nadie ? [] : [revisor ? `«${revisor}» no es un revisor conocido (${nombres} o ninguno)` : 'falta el revisor, o la palabra ninguno']),
+      ...(revisa && revisa === redacta && revisa !== persona ? ['nadie revisa su propio trabajo'] : []),
+      ...(entregables ? [] : ['faltan los entregables']), ...(instrucciones ? [] : ['falta el encargo']),
     ],
   };
 }

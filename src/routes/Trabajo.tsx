@@ -7,12 +7,13 @@ import { DEPTOS_SIN_LOBBY, porSlug } from '../domain/departamentos';
 import { AGENTES } from '../manual/agentes';
 import { useBandeja, type EstadoBandeja } from '../data/bandeja';
 import { idDePagina } from '../manual/bandeja';
-import type { Propuesta } from '../manual/propuestas';
+import { canales, type Propuesta } from '../manual/propuestas';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
 import { abrirOficina } from '../manual/sesion';
 import {
-  VERBO, codigo, conVersionNueva, correcciones, decidePersona, enlacesPublicados, esBloqueo, esperaEntrega, evidencias, leerEnlaces,
-  porAprobar, porDecidir, respuestaPorAceptar, sePublica, situacion, suceso, textoEncargo, turnoDe,
+  VERBO, codigo, constancia, conVersionNueva, correcciones, decidePersona, entregablesDe, esBloqueo, esperaEntrega, faltaEvidencia,
+  leerEnlaces, porAprobar, porDecidir, recibidas, respuestaPorAceptar, revisadoPor, revisionesCaducadas, sePublica, situacion, suceso, textoEncargo,
+  turnoDe, type Entregable,
 } from '../manual/trabajos';
 import { descargar } from '../manual/descargar';
 import { direccion, elegirArchivos, traer } from '../manual/imagenes';
@@ -238,10 +239,10 @@ function FichaPropuesta({ propuesta: p, hacer }: { propuesta: Propuesta; hacer: 
     <article className="tarjeta ficha" aria-label={`Propuesta ${p.codigo}`}>
       <header><h2>{t.titulo || p.codigo}</h2><span className="estado-trabajo propuesto">Propuesta de Notion</span></header>
       <div className="pila-corta">
-        <p className="ayuda">{p.codigo} · {porSlug(t.departamento)?.rotulo ?? 'sin departamento'} · lo hace {t.redacta}{t.revisa && `, lo revisa ${t.revisa}`}</p>
-        <pre className="texto corto" tabIndex={0} aria-label="Encargo propuesto">{textoEncargo(t)}</pre>
-        {p.faltan.length > 0
-          ? <p className="aviso amarillo">No se puede registrar todavía. Falta en Notion: {p.faltan.join(', ')}.</p>
+        <p className="ayuda">{p.codigo} · {porSlug(t.departamento)?.rotulo ?? 'sin departamento'} · lo hace {t.redacta}, {t.revisa ? `lo revisa ${t.revisa} y ` : ''}lo apruebas tú</p>
+        <pre className="texto corto" tabIndex={0} aria-label="Encargo propuesto">{textoEncargo({ ...t, publicar_en: t.publicarEn })}</pre>
+        {p.problemas.length > 0
+          ? <p className="aviso amarillo">No se puede registrar todavía. Hay que corregirla en Notion: {p.problemas.join('; ')}.</p>
           : (
             <div className="acciones">
               <button className="boton p" onClick={() => hacer((o) => o.registrar(p, 'autorizar'))}>Registrar y autorizar</button>
@@ -258,6 +259,7 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
   const [titulo, setTitulo] = useBorrador('titulo');
   const [instrucciones, setInstrucciones] = useBorrador('instrucciones');
   const [entregables, setEntregables] = useBorrador('entregables');
+  const [publicarEn, setPublicarEn] = useBorrador('publicar-en');
   const [departamento, setDepartamento] = useState<string>(
     (DEPTOS_SIN_LOBBY.find((d) => d.slug === sugerido) ?? DEPTOS_SIN_LOBBY[0]).slug);
   const [redacta, setRedacta] = useState(AGENTES[0].nombre);
@@ -271,13 +273,14 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
     const autorizar = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') !== 'guardar';
     const trabajo: NuevoTrabajo = {
       clave, titulo: titulo.trim(), instrucciones: instrucciones.trim(),
-      entregables: entregables.trim(), departamento, redacta,
+      entregables: entregables.trim(), publicarEn: canales(publicarEn), departamento, redacta,
       revisa: conRevision ? revisa : null,
     };
     if (await hacer((o) => o.proponer(trabajo, autorizar))) {
       setTitulo('');
       setInstrucciones('');
       setEntregables('');
+      setPublicarEn('');
       cerrar();
     }
   };
@@ -295,7 +298,10 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
       </Campo>
       <Campo id="entregables" etiqueta="Entregables">
         <textarea id="entregables" required rows={2} value={entregables} onChange={(e) => setEntregables(e.target.value)}
-                  placeholder="Qué tiene que quedar hecho para darlo por entregado." />
+                  placeholder="Uno por línea. Cada uno necesitará su evidencia." />
+      </Campo>
+      <Campo id="publicar-en" etiqueta="Dónde se publicará (si se publica)">
+        <input id="publicar-en" value={publicarEn} onChange={(e) => setPublicarEn(e.target.value)} placeholder="LinkedIn, Instagram" />
       </Campo>
       <div className="en-fila">
         <Campo id="redacta" etiqueta="Lo hace">
@@ -349,6 +355,7 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
   const turno = turnoDe(t);
   const llegada = respuestaPorAceptar(t);
   const conNueva = conVersionNueva(t);
+  const caducadas = turno ? revisionesCaducadas(t, turno) : [];
   const [aviso, setAviso] = useState<string | null>(null);
 
   return (
@@ -380,6 +387,11 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
 
       {turno && esBloqueo(llegada) && <Bloqueo key={llegada} trabajo={t} paso={turno} motivo={llegada} hacer={hacer} />}
 
+      {turno && !llegada && caducadas.length > 0 && (
+        <p className="aviso amarillo">La revisión que había es de la versión {caducadas.at(-1)!.sobre} y ahora vale la {revisadoPor(t, turno)!.version}.
+          Queda en el historial, pero {turno.agente} tiene que volver a revisar.</p>
+      )}
+
       {turno && !llegada && turno.estado !== 'running' && (
         <div className="acciones">
           <button className="boton p" onClick={() => hacer(async (o) => setAviso(await o.empezar(turno.tarea)))}>
@@ -399,7 +411,7 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
       {t.pasos.filter((p) => p.salida).map((p) => (
         <details key={p.tarea} className="salida"
                  open={t.estado === 'completado' ? p.accion !== 'revisar' : p.estado === 'review'}>
-          <summary>{p.accion === 'revisar' ? 'Revisión' : 'Resultado'} de {p.agente}</summary>
+          <summary>{p.accion === 'revisar' ? 'Revisión' : 'Resultado'} de {p.agente}{p.version! > 1 && `, versión ${p.version}`}</summary>
           <pre className="texto">{p.salida!.texto}</pre>
           <Copiar texto={p.salida!.texto} etiqueta="Copiar texto" />
         </details>
@@ -412,6 +424,7 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
             <li key={i}><time dateTime={s.cuando}>{fecha(s.cuando)}</time> {suceso(s)}
               {s.accion === 'iniciar' && `: ${s.detalle.agente} ${VERBO[s.detalle.accion] ?? s.detalle.accion}`}
               {s.accion === 'recibir' && <>: {s.detalle.agente}. <details className="version"><summary>Ver texto</summary><pre className="texto corto" tabIndex={0}>{s.detalle.texto}</pre></details></>}
+              {s.detalle.sobre && s.accion !== 'recibir' && ` sobre la versión ${s.detalle.sobre}`}
               {s.detalle.motivo && `. ${s.detalle.motivo}`}
               {s.detalle.respuesta && ` Respuesta: ${s.detalle.respuesta}`}
               {s.detalle.evidencia && `: ${s.detalle.evidencia}`}
@@ -424,55 +437,84 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
 }
 
 /* Aprobar el resultado no es entregarlo. Aquí se reúne lo que hace falta, y
-   solo la evidencia cierra el encargo: los enlaces, o dónde está lo entregado. */
+   cada entregable se cierra por separado, con su propia evidencia. */
 function Entrega({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
-  const [texto, setTexto] = useBorrador(`enlaces:${t.id}`);
-  const [publica, setPublica] = useState(sePublica(t));
-  const [error, setError] = useState<string | null>(null);
-  const enlaces = enlacesPublicados(t);
-  const confirmar = async (e: FormEvent) => {
-    e.preventDefault();
-    const leidos = leerEnlaces(texto);
-    setError(leidos || !publica ? null : 'Pega el enlace completo de cada publicación, empezando por https://.');
-    if (publica && !leidos) return;
-    if (await hacer((o) => (publica ? o.publicado(t.id, leidos!) : o.entregado(t.id, texto)))) setTexto('');
-  };
+  const lista = entregablesDe(t);
   return (
     <section className="turno" aria-label="Entrega">
       <Imagenes trabajo={t} hacer={hacer} />
-      {esperaEntrega(t) ? (
-        <form className="formulario sin-margen" onSubmit={confirmar} noValidate>
-          <h3 className="sin-margen">{publica ? 'Publicación' : 'Entrega'}</h3>
-          <p className="ayuda">{publica
-            ? 'La oficina no publica nada. Cuando lo hayas publicado, pega aquí los enlaces: sin ellos, el encargo sigue abierto.'
-            : 'Aprobado no es entregado. Di dónde quedó, a quién le llegó o qué resultado tuvo: sin eso, el encargo sigue abierto.'}</p>
-          <Campo id={`e-${t.id}`} etiqueta={publica ? 'Enlaces de lo publicado, uno por línea' : 'Evidencia de la entrega'}>
-            <textarea id={`e-${t.id}`} rows={3} placeholder={publica ? 'https://' : undefined} value={texto} onChange={(e) => setTexto(e.target.value)} />
-          </Campo>
-          {error && <p className="aviso-fallo" role="alert">{error}</p>}
-          <div className="acciones">
-            <button className="boton p" disabled={!texto.trim()}>{publica ? 'Confirmar que está publicado' : 'Confirmar la entrega'}</button>
-            <button className="boton suave" type="button" onClick={() => { setPublica(!publica); setError(null); }}>
-              {publica ? 'No se publica' : 'Se publica en internet'}
-            </button>
-          </div>
-        </form>
-      ) : (
-        <>
-          {enlaces.length === 0 && <p className="texto">{evidencias(t).join('\n')}</p>}
+      <h3 className="sin-margen">Entregables</h3>
+      {esperaEntrega(t) && (
+        <p className="ayuda">Aprobado no es entregado. {sePublica(t) && 'La oficina no publica nada: cuando lo hayas hecho tú, pega el enlace. '}
+          El encargo sigue abierto hasta que cada entregable tenga su evidencia.</p>
+      )}
+      <ul className="entregables">
+        {lista.map((e) => <FilaEntregable key={e.clave} trabajo={t} entregable={e} hacer={hacer} />)}
+      </ul>
+      {lista.some((e) => constancia(t, e)) && (
+        <div className="acciones">
+          <button className="boton suave" type="button" onClick={() => hacer((o) => o.reabrir(t.id))}>Corregir la evidencia</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FilaEntregable({ trabajo: t, entregable: e, hacer }: { trabajo: TrabajoManual; entregable: Entregable; hacer: Hacer }) {
+  const [texto, setTexto] = useBorrador(`evidencia:${t.id}:${e.clave}`);
+  const [descarta, setDescarta] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hecho = constancia(t, e);
+  const publica = e.canal !== undefined;
+  const id = `e-${t.id}-${e.clave.replace(/\W/g, '-')}`;
+
+  if (hecho) {
+    const enlaces = publica && hecho.evidencia ? leerEnlaces(hecho.evidencia) ?? [] : [];
+    return (
+      <li className="hecho">
+        <b>{hecho.evidencia && <Check size={14} aria-hidden="true" />} {e.texto}</b>
+        {hecho.motivo && <p className="ayuda">No se hará. {hecho.motivo}</p>}
+        {hecho.evidencia && !publica && <p className="texto">{hecho.evidencia}</p>}
+        {enlaces.length > 0 && (
           <div className="acciones">
             {enlaces.map((enlace, i) => (
               <a key={enlace} className="boton" href={enlace} target="_blank" rel="noreferrer">
                 Ver publicación{enlaces.length > 1 && ` ${i + 1}`} <ExternalLink size={14} aria-hidden="true" />
               </a>
             ))}
-            <button className="boton suave" type="button" onClick={() => hacer((o) => o.reabrir(t.id))}>
-              {enlaces.length ? 'Todavía no está publicado' : 'Todavía no está entregado'}
-            </button>
           </div>
-        </>
-      )}
-    </section>
+        )}
+      </li>
+    );
+  }
+
+  const confirmar = async (ev: FormEvent) => {
+    ev.preventDefault();
+    const falta = descarta ? null : faltaEvidencia(e, texto);
+    setError(falta);
+    if (falta) return;
+    if (await hacer((o) => (descarta ? o.descartarEntregable(t.id, e.clave, texto) : o.anotarEvidencia(t.id, e.clave, texto)))) setTexto('');
+  };
+  const pregunta = descarta ? 'Por qué no se hará'
+    : !publica ? 'Dónde quedó, a quién le llegó o qué resultado tuvo'
+      : e.piezas > 1 ? `Los ${e.piezas} enlaces, uno por línea` : 'Enlace de la publicación';
+  return (
+    <li>
+      <form className="formulario sin-margen" onSubmit={confirmar} noValidate aria-label={e.texto}>
+        <b>{e.texto}</b>
+        <Campo id={id} etiqueta={pregunta}>
+          <textarea id={id} rows={publica && !descarta ? e.piezas : 2} placeholder={publica && !descarta ? 'https://' : undefined}
+                    value={texto} onChange={(ev) => setTexto(ev.target.value)} />
+        </Campo>
+        {error && <p className="aviso-fallo" role="alert">{error}</p>}
+        <div className="acciones">
+          <button className="boton p" disabled={!texto.trim()}>{descarta ? 'Descartar este entregable' : 'Anotar la evidencia'}</button>
+          <button className="boton suave" type="button" onClick={() => { setDescarta(!descarta); setError(null); }}>
+            {descarta ? 'Sí se hará' : 'No se hará'}
+          </button>
+        </div>
+      </form>
+    </li>
   );
 }
 
@@ -591,8 +633,9 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
     : encargoParaPegar(paso);
   const traida = porDecidir(trabajo, paso);
   const vacia = !respuesta.trim();
-  // Lo que ya se esté escribiendo aquí no se pisa.
-  useEffect(() => { if (traida && vacia) setRespuesta(traida); }, [traida]);
+  // Lo que se esté escribiendo aquí no se pisa; una respuesta anterior de Notion, sí.
+  const superada = !vacia && traida !== respuesta.trim() && recibidas(trabajo, paso).includes(respuesta.trim());
+  useEffect(() => { if (superada || (traida && vacia)) setRespuesta(traida ?? ''); }, [traida, superada]);
   const url = AGENTES.find((a) => a.nombre === paso.agente)?.url;
   const revisa = paso.accion === 'revisar';
 

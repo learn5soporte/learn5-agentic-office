@@ -3,7 +3,8 @@ import { crearInstantanea } from '../data/instantanea';
 import { Bandeja, idDePagina, type Conector } from '../manual/bandeja';
 import type { Almacenamiento, Imagenes } from '../manual/almacenamiento';
 import { Oficina, type NuevoTrabajo } from '../manual/oficina';
-import { codigo, enlacesPublicados, leerEnlaces, porDecidir, situacion } from '../manual/trabajos';
+import { leerPropuesta } from '../manual/propuestas';
+import { codigo, conVersionNueva, entregablesDe, evidencias, faltaEvidencia, leerEnlaces, porDecidir, situacion } from '../manual/trabajos';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -89,7 +90,7 @@ it('lleva los encargos a Notion una sola vez y trae la respuesta de cada agente'
   expect(estado.texto).not.toContain('¡A todos!');
 
   // Claude contesta sin conservar el bloque de código: también se entiende.
-  estado.texto = estado.texto.replace(/```plain text\nPENDIENTE ENC-\w+\/2\n```/, 'Aprobado \\*sin\\* cambios.');
+  estado.texto = estado.texto.replace(/```plain text\nPENDIENTE ENC-\w+\/2\n[\s\S]*?\n```/, 'Aprobado \\*sin\\* cambios.');
   expect((await bandeja.sincronizar([t])).respuestas).toEqual({ [t.pasos[1].tarea]: 'Aprobado *sin* cambios.' });
 
   // Un segundo encargo entra en la misma bandeja, sin repetir la cabecera.
@@ -192,7 +193,7 @@ it('aprobar el resultado no cierra el encargo: sigue abierto hasta que la person
   expect(t.imagenes).toEqual([{ id: 'img1', nombre: 'navidad.png' }]);
 
   // Decirlo sin enseñar dónde no lo cierra: ni ahora, ni si ya estaba anotado así.
-  await expect(oficina.publicado(t.id, [])).rejects.toThrow('hace falta el enlace');
+  await expect(oficina.anotarEvidencia(t.id, 'publicacion', 'ya está')).rejects.toThrow('Pega el enlace completo');
   const copia = JSON.parse(await oficina.exportar());
   const eventos = copia.tablas['core.eventos'];
   eventos.push({ ...eventos.at(-1), id: crypto.randomUUID(), accion: 'publicar', detalle: {}, cuando: '2099-01-01T00:00:00Z' });
@@ -200,10 +201,9 @@ it('aprobar el resultado no cierra el encargo: sigue abierto hasta que la person
   await otra.importar(JSON.stringify(copia));
   expect(situacion((await otra.leer())!.trabajos[0])).toBe('Texto aprobado, sin publicar');
 
-  await oficina.publicado(t.id, ['https://example.com/post', 'https://example.com/otro']);
+  await oficina.anotarEvidencia(t.id, 'publicacion', 'https://example.com/post\nhttps://example.com/otro');
   expect(await ver()).toMatchObject({ situacion: 'Publicado', tarea: 'completed', abiertas: 0, decidir: [], notion: 'Publicado · Responsable: nadie' });
-  expect(enlacesPublicados(t)).toHaveLength(2);
-  expect(estado.texto).toContain('```plain text\nhttps://example.com/post\nhttps://example.com/otro\n```');
+  expect(estado.texto).toContain('```plain text\nPublicación: https://example.com/post https://example.com/otro\n```');
   const escrituras = estado.escrituras;
   await ver();
   expect(estado.escrituras).toBe(escrituras);
@@ -212,10 +212,10 @@ it('aprobar el resultado no cierra el encargo: sigue abierto hasta que la person
   expect(borrados).toEqual(['img1']);
   expect(await ver()).toMatchObject({ situacion: 'Texto aprobado, sin publicar', abiertas: 1 });
   expect(estado.texto).toContain('Ninguna vigente.');
-  await expect(oficina.entregado(t.id, ' ')).rejects.toThrow('hace falta la evidencia');
-  await oficina.entregado(t.id, 'Enviado por correo al equipo.');
-  expect(await ver()).toMatchObject({ situacion: 'Entregado', abiertas: 0 });
-  expect(estado.texto).toContain('```plain text\nEnviado por correo al equipo.\n```');
+  await expect(oficina.descartarEntregable(t.id, 'publicacion', ' ')).rejects.toThrow('por qué');
+  await oficina.descartarEntregable(t.id, 'publicacion', 'Pasó la fecha.');
+  expect(await ver()).toMatchObject({ situacion: 'Cerrado sin entrega', abiertas: 0 });
+  expect(estado.texto).toContain('Publicación: no se hará. Pasó la fecha.');
 }, 30_000);
 
 /** Como la oficina: anota lo que llega y vuelve a poner Notion al día. */
@@ -258,7 +258,13 @@ it('lo que responde un agente cambia el estado antes de aceptarlo, y dos respues
   await oficina.resolverVersion(t, t.pasos[0], 'adoptar');
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   expect([t.pasos[0].salida, t.pasos[1].previa]).toEqual([{ texto: 'Hay 16.' }, { texto: 'Hay 16.' }]);
-  expect(situacion(t)).toBe('Revisión por aceptar');
+  // La revisión era de la versión 1: queda guardada, pero hay que repetirla.
+  expect(situacion(t)).toBe('En curso');
+  expect(porDecidir(t, t.pasos[1])).toBeNull();
+  expect(estado.texto).toContain(`PENDIENTE ${id}/2\n\nVersión para revisar: 2.`);
+  expect(estado.texto).toContain('Revisión anterior, de la versión 1. Ya no vale para la actual:\nNo lo apruebo como total.');
+  await oficina.empezar(t.pasos[1].tarea);
+  await expect(oficina.entregar(t.pasos[1].tarea, 'completada', 'No lo apruebo como total.', null)).rejects.toThrow('es de la versión 1');
   expect(t.historial.filter((s) => s.accion === 'recibir').map((s) => s.detalle.texto)).toContain('Hay 8.');
 
   // Y si prefiere la suya, Notion vuelve a decir lo aceptado.
@@ -288,11 +294,11 @@ it('un bloqueo se registra, la persona responde y el agente lo encuentra en su h
 
 it('un encargo propuesto en Notion solo existe cuando la persona lo registra, y no se repite', async () => {
   const { oficina } = await oficinaNueva();
-  const propuesta = (id: string, extra = '') => `Propuesta ${id}:\n\`\`\`txt\nTítulo: Seguimiento\nDepartamento: Growth Hub\nResponsable: Persona\nRevisor: Claude\n${extra}\nObjetivo: retomar el contacto.\n\`\`\``;
+  const propuesta = (id: string, extra = '') => `Propuesta ${id}:\n\`\`\`txt\nTítulo: Seguimiento\nDepartamento: Growth Hub\nResponsable: La persona\nRevisor: Claude\n${extra}\nObjetivo: retomar el contacto.\n\`\`\``;
   const { estado, bandeja } = notion([propuesta('COM-9', 'Entregables: un borrador'), propuesta('COM-10'), propuesta('COM-11', 'Entregables: otro')].join('\n\n'));
   let { propuestas, trabajos } = await alDia(oficina, bandeja);
   expect([trabajos, estado.escrituras]).toEqual([[], 0]);
-  expect(propuestas.map((p) => [p.codigo, p.faltan])).toEqual([['COM-9', []], ['COM-10', ['Entregables']], ['COM-11', []]]);
+  expect(propuestas.map((p) => [p.codigo, p.problemas])).toEqual([['COM-9', []], ['COM-10', ['faltan los entregables']], ['COM-11', []]]);
   expect(propuestas[0].trabajo).toMatchObject({ titulo: 'Seguimiento', departamento: 'growth', revisa: 'Claude', entregables: 'un borrador', instrucciones: 'Objetivo: retomar el contacto.' });
 
   // Sin conocer a la persona, el responsable humano es quien lleva la oficina.
@@ -301,11 +307,98 @@ it('un encargo propuesto en Notion solo existe cuando la persona lo registra, y 
   ({ propuestas, trabajos } = await alDia(oficina, bandeja));
   expect(propuestas.map((p) => p.codigo)).toEqual(['COM-10']);
   expect(trabajos.map((t) => t.estado).sort()).toEqual(['activo', 'cancelado']);
-  expect(estado.texto).toContain('Entregables:\nun borrador\n\nOrigen: propuesta COM-9');
+  expect(estado.texto).toContain('Entregables:\n1. un borrador\n\nOrigen: propuesta COM-9');
   expect(estado.texto).toMatch(/Estado: En curso · Responsable: Persona · .*Siguiente: Persona redacta/);
   expect(estado.texto).toContain('Estado: Cancelado · Responsable: nadie');
   const activo = trabajos.find((t) => t.estado === 'activo')!;
   expect(await oficina.empezar(activo.pasos[0].tarea)).toBeNull();
+}, 30_000);
+
+it('si cambia lo ya revisado y aceptado, el encargo se reabre hasta que se revise esa versión', async () => {
+  const { oficina } = await oficinaNueva();
+  const { estado, bandeja } = notion();
+  await oficina.proponer(encargo({ departamento: 'growth', redacta: 'Claude', revisa: 'ChatGPT' }), true);
+  let { trabajos: [t] } = await alDia(oficina, bandeja);
+  const id = codigo(t);
+  estado.texto = estado.texto.replace(`PENDIENTE ${id}/1`, 'Hay 8.').replace(/PENDIENTE [^\n]*\/2[^`]*/, 'APROBADO\nVersión revisada: 1\n');
+  await alDia(oficina, bandeja);
+  for (const [i, texto] of ['Hay 8.', 'APROBADO\nVersión revisada: 1'].entries()) {
+    await oficina.empezar(t.pasos[i].tarea);
+    await oficina.entregar(t.pasos[i].tarea, 'completada', texto, null);
+  }
+  await oficina.anotarEvidencia(t.id, 'entregable:1', 'Enviado al equipo.');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  expect(situacion(t)).toBe('Entregado');
+
+  estado.texto = estado.texto.replace('Hay 8.', 'Hay 16.');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  await oficina.resolverVersion(t, conVersionNueva(t)!, 'adoptar');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  expect([t.estado, situacion(t), t.pasos[1].reabierta, evidencias(t)]).toEqual(['activo', 'En curso', true, []]);
+  expect(estado.texto).toMatch(/Siguiente: ChatGPT revisa la versión nueva · Versión del resultado: 2/);
+  await expect(oficina.anotarEvidencia(t.id, 'entregable:1', 'Otra vez.')).rejects.toThrow('no está pendiente');
+
+  // Una revisión que dice ser de la versión anterior no sirve; la de esta, sí.
+  const responder = (texto: string) => { estado.texto = estado.texto.replace(/(Resultado [^\n]*\/2 [^\n]*\n+```[^\n]*\n)[\s\S]*?\n```/, `$1${texto}\n\`\`\``); };
+  responder('CAMBIOS\nVersión revisada: 1');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  expect(porDecidir(t, t.pasos[1])).toBeNull();
+  responder('APROBADO\nVersión revisada: 2');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  expect(situacion(t)).toBe('Revisión por aceptar');
+  await oficina.entregar(t.pasos[1].tarea, 'completada', 'APROBADO\nVersión revisada: 2', null);
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  // Lo que se entregó era la versión anterior: esta necesita su evidencia.
+  expect([t.estado, situacion(t)]).toEqual(['completado', 'Aprobado, sin entregar']);
+  expect(t.historial.filter((s) => s.accion === 'recibir')).toHaveLength(5);
+  expect((await bandeja.sincronizar([t])).respuestas).toEqual({});
+}, 30_000);
+
+it('un nombre mal escrito en una propuesta se dice y no se sustituye por nadie', () => {
+  const leer = (responsable: string, revisor: string) => leerPropuesta('COM-1',
+    `Título: T\nDepartamento: Growth Hub\nResponsable: ${responsable}\n${revisor}\nEntregables:\n- uno\n- dos\nHaz esto.`, 'Gelkin');
+  expect(leer('ChatGPT', 'Revisor: claude')).toMatchObject({ problemas: [], trabajo: { redacta: 'ChatGPT', revisa: 'Claude', entregables: '- uno\n- dos', instrucciones: 'Haz esto.' } });
+  // La persona como revisora es la aprobación final, que siempre es suya.
+  expect(leer('ChatGPT', 'Revisor: Gelkin')).toMatchObject({ problemas: [], trabajo: { revisa: null } });
+  expect(leer('la persona', 'Revisor: ninguno')).toMatchObject({ problemas: [], trabajo: { redacta: 'Gelkin', revisa: null } });
+  expect(leer('ChatGTP', 'Revisor: Claude').problemas).toEqual([expect.stringContaining('«ChatGTP» no es un responsable')]);
+  expect(leer('ChatGPT', 'Revisor: Cloude').problemas).toEqual([expect.stringContaining('«Cloude» no es un revisor')]);
+  expect(leer('ChatGPT', '').problemas).toEqual([expect.stringContaining('falta el revisor')]);
+  expect(leer('ChatGPT y Claude', 'Revisor: ChatGPT').problemas).toHaveLength(1);
+  expect(leer('Claude', 'Revisor: Claude').problemas).toEqual(['nadie revisa su propio trabajo']);
+});
+
+it('con varios canales no se cierra hasta tener el enlace de cada publicación', async () => {
+  const { oficina } = await oficinaNueva();
+  const leer = async () => (await oficina.leer())!.trabajos[0];
+  await oficina.proponer(encargo({ departamento: 'creative', revisa: null, entregables: '- Informe interno', publicarEn: ['LinkedIn', 'Instagram'] }), true);
+  let t = await leer();
+  await oficina.empezar(t.pasos[0].tarea);
+  await oficina.entregar(t.pasos[0].tarea, 'completada', 'Texto.', null);
+  await oficina.anotarEvidencia(t.id, 'entregable:1', 'En Drive.');
+  expect(situacion(await leer())).toBe('Entrega parcial, 1 de 3');
+  const linkedin = 'https://www.linkedin.com/posts/learn5-1';
+  await expect(oficina.anotarEvidencia(t.id, 'canal:linkedin', 'publicado')).rejects.toThrow('enlace completo');
+  await expect(oficina.anotarEvidencia(t.id, 'canal:linkedin', 'https://www.linkedin.com/')).rejects.toThrow('portada');
+  await expect(oficina.anotarEvidencia(t.id, 'canal:instagram', linkedin)).rejects.toThrow('no es de Instagram');
+  await expect(oficina.anotarEvidencia(t.id, 'canal:linkedin', 'https://linkedin.com.example.com/x')).rejects.toThrow('no es de LinkedIn');
+  await oficina.anotarEvidencia(t.id, 'canal:linkedin', linkedin);
+  t = await leer();
+  expect(situacion(t)).toBe('Entrega parcial, 2 de 3');
+
+  // El tríptico son tres publicaciones: con dos enlaces falta una.
+  const piezas = [1, 2, 3].map((turno) => ({ id: `i${turno}`, nombre: `${turno}.png`, uso: 'Instagram', turno }));
+  const e = entregablesDe({ ...t, imagenes: piezas }).at(-1)!;
+  const url = (n: number) => `https://www.instagram.com/p/${n}/`;
+  expect(faltaEvidencia(e, [1, 2].map(url).join('\n'))).toBe('Son 3 publicaciones y hay 2 enlaces.');
+  expect(faltaEvidencia(e, [1, 2, 2].map(url).join('\n'))).toBe('Hay un enlace repetido.');
+  expect(faltaEvidencia(e, [1, 2, 3].map(url).join('\n'))).toBeNull();
+
+  await oficina.anotarEvidencia(t.id, 'canal:instagram', url(1));
+  t = await leer();
+  expect(situacion(t)).toBe('Publicado');
+  // Si después se añaden las otras piezas, un solo enlace deja de bastar.
+  expect(situacion({ ...t, imagenes: piezas })).not.toBe('Publicado');
 }, 30_000);
 
 it('solo acepta como evidencia enlaces completos', () => {

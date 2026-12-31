@@ -53,7 +53,7 @@ describe('modo manual en el navegador', () => {
     const [t] = await trabajos(o);
     expect(t.estado).toBe('completado');
     expect(t.historial.map((s) => s.accion)).toEqual(
-      ['proponer', 'autorizar', 'iniciar', 'cerrar', 'iniciar', 'cerrar', 'completado']);
+      ['proponer', 'autorizar', 'iniciar', 'cerrar', 'iniciar', 'cerrar', 'completado', 'revisar_version']);
     expect((await o.leer())!.costoUsd).toBe(0);
   });
 
