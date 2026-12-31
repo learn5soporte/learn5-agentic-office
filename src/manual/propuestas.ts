@@ -9,6 +9,8 @@ export interface Propuesta {
   trabajo: NuevoTrabajo;
   /** Lo que hay que arreglar en Notion antes de registrarla. */
   problemas: string[];
+  /** Lo que los agentes ya dejaron hecho debajo de ella, por orden de paso. */
+  resultados?: string[];
 }
 
 export const clavePropuesta = (codigo: string) => `propuesta:${codigo.toUpperCase()}`;

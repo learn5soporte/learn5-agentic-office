@@ -5,6 +5,7 @@ import type { Almacenamiento, Imagen, Imagenes } from './almacenamiento';
 import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
+import { faltaLimites, siguienteAccion, type Limites, type Mandato } from './mandato';
 import type { Propuesta } from './propuestas';
 import {
   conVersiones, entregablesDe, faltaEvidencia, porDecidir, recibidas, revisadoPor, textoEncargo, versionActual, versionDeclarada,
@@ -68,6 +69,9 @@ export interface Estado {
   modo: string;
   detenido: boolean;
   costoUsd: number;
+  /** El último que activó la persona, si no lo ha retirado. Puede haber vencido. */
+  mandato: Mandato | null;
+  huboMandato: boolean;
   trabajos: Trabajo[];
 }
 
@@ -77,6 +81,11 @@ const CONSULTA = `
     'persona', (select nombre from core.miembros where usuario_id = auth.uid()),
     'modo', c.modo, 'detenido', c.detenido,
     'costoUsd', (select coalesce(sum(costo_usd), 0) from core.orq_consumo),
+    'huboMandato', exists (select 1 from core.eventos where accion = 'mandato_activar'),
+    'mandato', (select case when m.accion = 'mandato_activar'
+        then m.detalle || jsonb_build_object('id', m.id, 'desde', m.cuando) end
+      from core.eventos m where m.entidad = 'orq_control' and m.accion in ('mandato_activar', 'mandato_retirar')
+      order by m.cuando desc limit 1),
     'trabajos', (select coalesce(json_agg(json_build_object(
       'id', f.id, 'clave', f.clave, 'nombre', f.nombre, 'estado', f.estado, 'motivo', f.motivo, 'creado', f.creado,
       'departamento', (select t.departamento from core.tareas t join core.orq_pasos p on p.tarea_id = t.id
@@ -173,7 +182,9 @@ export class Oficina {
     });
   }
 
-  proponer(t: NuevoTrabajo, autorizar: boolean) {
+  proponer(t: NuevoTrabajo, autorizar: boolean) { return this.cambiar(() => this.crearTrabajo(t, autorizar)); }
+
+  private async crearTrabajo(t: NuevoTrabajo, autorizar: boolean): Promise<string> {
     // La base exige una reserva por paso, pero en modo manual nunca se usa.
     const comun = { departamento: t.departamento, modelo: 'suscripción propia', costo_max_usd: 0.01 };
     const pasos: unknown[] = [{
@@ -190,25 +201,71 @@ export class Oficina {
         },
       });
     }
-    return this.cambiar(async () => {
-      // Una persona también puede ser responsable: se le da permiso la primera vez.
-      if (!AGENTES.some((a) => a.nombre === t.redacta)
-        && !(await this.pedir('select 1 from core.orq_permisos where agente = $1 and accion = $2', [t.redacta, 'redactar'])).length) {
-        await this.pedir('select core.orq_permitir($1, $2, true)', [t.redacta, 'redactar']);
-      }
-      const [{ id }] = await this.pedir<{ id: string }>(
-        'select core.orq_proponer($1, $2, $3, $4, $5) as id',
-        [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
-      if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
-      return id;
-    });
+    // Una persona también puede ser responsable: se le da permiso la primera vez.
+    if (!AGENTES.some((a) => a.nombre === t.redacta)
+      && !(await this.pedir('select 1 from core.orq_permisos where agente = $1 and accion = $2', [t.redacta, 'redactar'])).length) {
+      await this.pedir('select core.orq_permitir($1, $2, true)', [t.redacta, 'redactar']);
+    }
+    const [{ id }] = await this.pedir<{ id: string }>(
+      'select core.orq_proponer($1, $2, $3, $4, $5) as id',
+      [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
+    if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
+    return id;
   }
 
   /** Registra lo que un agente propuso en Notion. Descartarlo también queda
       registrado, para que no se vuelva a proponer. */
   async registrar(p: Propuesta, decision: 'autorizar' | 'descartar') {
-    const id = await this.proponer(p.trabajo, decision === 'autorizar');
-    if (decision === 'descartar') await this.cancelar(id);
+    if (decision === 'descartar') return this.cancelar(await this.proponer(p.trabajo, false));
+    return this.cambiar(() => this.darDeAlta(p));
+  }
+
+  /** Autoriza una propuesta y recoge lo que ya estuviera hecho debajo de ella. */
+  private async darDeAlta(p: Propuesta): Promise<string> {
+    const id = await this.crearTrabajo(p.trabajo, true);
+    const { pasos } = (await this.estado())!.trabajos.find((t) => t.id === id)!;
+    await this.apuntar(Object.fromEntries((p.resultados ?? []).slice(0, pasos.length).map((texto, i) => [pasos[i].tarea, texto])));
+    return id;
+  }
+
+  /** Autoriza de antemano el trabajo interno que quepa en unos límites. */
+  activarMandato(limites: Limites) {
+    return this.cambiar(async () => {
+      const falta = faltaLimites(limites);
+      if (falta) throw new Error(falta);
+      const { departamentos, agentes, maximo, hasta } = limites;
+      await this.anotarControl('mandato_activar', { departamentos, agentes, maximo, hasta });
+    });
+  }
+
+  retirarMandato() { return this.cambiar(() => this.anotarControl('mandato_retirar', {})); }
+
+  private anotarControl(accion: string, detalle: Record<string, unknown>) {
+    return this.pedir(`insert into core.eventos (actor, entidad, accion, detalle)
+      values (auth.uid()::text, 'orq_control', $1, $2)`, [accion, JSON.stringify(detalle)]);
+  }
+
+  /** Hace lo que el mandato vigente permite, y nada más. Sin mandato no hace nada. */
+  async aplicarMandato(propuestas: Propuesta[]): Promise<number> {
+    for (let hechas = 0; ; hechas += 1) {
+      const e = await this.leer();
+      if (!e || !siguienteAccion(e, propuestas)) return hechas;
+      await this.cambiar(async () => {
+        // Se vuelve a mirar dentro del turno: la persona pudo retirarlo.
+        const actual = (await this.estado())!;
+        const accion = siguienteAccion(actual, propuestas);
+        if (!accion) return;
+        const mandato = actual.mandato!.id;
+        if (accion.tipo === 'registrar') {
+          await this.anotar(await this.darDeAlta(accion.propuesta), 'mandato_registrar', { mandato });
+        } else {
+          const { trabajo: { id, pasos: [{ tarea, estado }] }, texto } = accion;
+          if (estado !== 'running') await this.pedir('select core.orq_tomar_manual($1)', [tarea]);
+          await this.cerrarPaso(tarea, 'completada', texto, null);
+          await this.anotar(id, 'mandato_revisar', { mandato });
+        }
+      });
+    }
   }
 
   autorizar(trabajo: string) {
@@ -225,25 +282,27 @@ export class Oficina {
   }
 
   entregar(tarea: string, estado: EstadoResultado, texto: string, motivo: string | null) {
-    return this.cambiar(async () => {
-      const t = (await this.estado())?.trabajos.find((x) => x.pasos.some((p) => p.tarea === tarea));
-      const paso = t?.pasos.find((p) => p.tarea === tarea);
-      const revisado = t && paso && revisadoPor(t, paso);
-      const sobre = revisado?.version;
-      const recibida = t?.historial.filter((s) => s.accion === 'recibir' && s.detalle.tarea === tarea && s.detalle.texto === texto).at(-1);
-      const otra = revisado && recibida && versionRevisada(t, revisado, recibida);
-      if (revisado && otra && otra !== sobre) {
-        throw new Error(`Esa revisión es de la versión ${otra}, y ahora vale la ${sobre}. Hay que volver a revisar.`);
-      }
-      if (paso?.reabierta) {
-        if (estado === 'fallida') throw new Error('Ya hay un resultado: acepta la revisión nueva o pide cambios.');
-        await this.anotar(t!.id, estado === 'completada' ? 'aceptar_revision' : 'rechazar_revision', { tarea, texto, sobre });
-        return;
-      }
-      await this.pedir('select core.orq_entregar($1, $2, $3, $4)',
-        [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]);
-      if (revisado && estado !== 'fallida') await this.anotar(t!.id, 'revisar_version', { tarea, sobre });
-    });
+    return this.cambiar(() => this.cerrarPaso(tarea, estado, texto, motivo));
+  }
+
+  private async cerrarPaso(tarea: string, estado: EstadoResultado, texto: string, motivo: string | null) {
+    const t = (await this.estado())?.trabajos.find((x) => x.pasos.some((p) => p.tarea === tarea));
+    const paso = t?.pasos.find((p) => p.tarea === tarea);
+    const revisado = t && paso && revisadoPor(t, paso);
+    const sobre = revisado?.version;
+    const recibida = t?.historial.filter((s) => s.accion === 'recibir' && s.detalle.tarea === tarea && s.detalle.texto === texto).at(-1);
+    const otra = revisado && recibida && versionRevisada(t, revisado, recibida);
+    if (revisado && otra && otra !== sobre) {
+      throw new Error(`Esa revisión es de la versión ${otra}, y ahora vale la ${sobre}. Hay que volver a revisar.`);
+    }
+    if (paso?.reabierta) {
+      if (estado === 'fallida') throw new Error('Ya hay un resultado: acepta la revisión nueva o pide cambios.');
+      await this.anotar(t!.id, estado === 'completada' ? 'aceptar_revision' : 'rechazar_revision', { tarea, texto, sobre });
+      return;
+    }
+    await this.pedir('select core.orq_entregar($1, $2, $3, $4)',
+      [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]);
+    if (revisado && estado !== 'fallida') await this.anotar(t!.id, 'revisar_version', { tarea, sobre });
   }
 
   cancelar(trabajo: string) {
@@ -259,20 +318,20 @@ export class Oficina {
 
   /** Anota lo que llegó de Notion. Solo lo que es distinto de lo último. Una
       revisión queda ligada a la versión que dice, o a la que había al leerla. */
-  recibir(respuestas: Record<string, string>) {
-    return this.cambiar(async () => {
-      const ids = (await this.estado())!.trabajos.flatMap((t) => t.pasos.map((_, i) => [t.id, i] as const));
-      for (const [id, i] of ids) {
-        const t = (await this.estado())!.trabajos.find((x) => x.id === id)!;
-        const p = t.pasos[i];
-        const texto = respuestas[p.tarea];
-        if (!texto || recibidas(t, p).at(-1) === texto) continue;
-        const revisado = revisadoPor(t, p);
-        const declarada = revisado && versionDeclarada(texto);
-        await this.anotar(id, 'recibir', { tarea: p.tarea, agente: p.agente, texto,
-          ...(revisado && { sobre: declarada ?? versionActual(t, revisado) ?? 1, declarada: !!declarada }) });
-      }
-    });
+  recibir(respuestas: Record<string, string>) { return this.cambiar(() => this.apuntar(respuestas)); }
+
+  private async apuntar(respuestas: Record<string, string>) {
+    const ids = (await this.estado())!.trabajos.flatMap((t) => t.pasos.map((_, i) => [t.id, i] as const));
+    for (const [id, i] of ids) {
+      const t = (await this.estado())!.trabajos.find((x) => x.id === id)!;
+      const p = t.pasos[i];
+      const texto = respuestas[p.tarea];
+      if (!texto || recibidas(t, p).at(-1) === texto) continue;
+      const revisado = revisadoPor(t, p);
+      const declarada = revisado && versionDeclarada(texto);
+      await this.anotar(id, 'recibir', { tarea: p.tarea, agente: p.agente, texto,
+        ...(revisado && { sobre: declarada ?? versionActual(t, revisado) ?? 1, declarada: !!declarada }) });
+    }
   }
 
   /** Decide sobre una versión que llegó después de aceptar otra. */

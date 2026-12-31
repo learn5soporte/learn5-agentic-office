@@ -4,6 +4,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Conflicto } from '../manual/almacenamiento';
 import { Bandeja, elegirConector, type Sincronizado } from '../manual/bandeja';
+import { lineaMandato } from '../manual/mandato';
 import { abrirOficina } from '../manual/sesion';
 
 export interface EstadoBandeja {
@@ -51,9 +52,11 @@ export function ProveedorBandeja({ children }: { children: React.ReactNode }) {
         if (!conector || !elegida || !estado) return;
         setOcupada(true);
         cuando.current = Date.now();
-        const leido = await new Bandeja(conector, elegida, estado.persona).sincronizar(estado.trabajos);
+        const leido = await new Bandeja(conector, elegida, estado.persona).sincronizar(estado.trabajos, lineaMandato(estado));
         // Anotarlo avisa del cambio, y la vuelta siguiente actualiza el estado en Notion.
         if (Object.keys(leido.respuestas).length) await oficina.recibir(leido.respuestas);
+        // Solo hace algo si la persona activó un mandato y sigue vigente.
+        await oficina.aplicarMandato(leido.propuestas);
         setUltima(leido);
         setFallo(null);
       } catch (e) {

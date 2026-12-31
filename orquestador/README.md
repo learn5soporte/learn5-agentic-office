@@ -89,6 +89,32 @@ confirmar que se publicó.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
   automática entre agentes.
 
+### Mandato interno
+
+`src/manual/mandato.ts` permite que la persona autorice de antemano trabajo
+interno, con límites, en vez de encargo por encargo. Nace apagado: solo existe si
+ella lo activa en la oficina, y puede retirarlo cuando quiera.
+
+| Límite | Cómo se impone |
+|---|---|
+| Alcance | Departamentos elegidos, y siempre un agente que hace y otro que revisa |
+| Cantidad y plazo | Máximo de encargos en total (hasta 50) y fecha de fin (hasta 30 días) |
+| Qué hace | Registra propuestas completas y pasa cada resultado a revisión. Nada más |
+| Qué queda para la persona | Aceptar el resultado final, anotar la evidencia y todo lo que publique, envíe o gaste |
+| Parada | Un bloqueo, una revisión que no diga solo «APROBADO» sobre la versión vigente, o la oficina en pausa frenan todo el mandato |
+| Idempotencia | El código de la propuesta es la clave del encargo; cada paso vuelve a mirar los límites con lo ya guardado |
+| Rastro | `mandato_activar`, `mandato_retirar`, `mandato_registrar` y `mandato_revisar` en la bitácora |
+
+La bandeja dice en una línea si hay mandato y con qué límites. Con él, un agente
+puede empezar una propuesta suya sin esperar el código ENC y dejar debajo
+`Resultado CÓDIGO/1:` y la revisión en `Resultado CÓDIGO/2:`; al abrirse, la
+oficina la registra y recoge lo hecho. Cambiar esa línea en Notion no activa
+nada: la oficina solo obedece a su propio registro y la corrige.
+
+«Decidir de una vez» reúne las propuestas sin problemas y las revisiones
+favorables, con o sin mandato. Leerlas y desmarcar las que no convenzan sigue
+siendo cosa de la persona.
+
 La bandeja usa el conector de Notion de quien abre la oficina, dentro de un
 artefacto de Claude: no hay claves en la página ni costo de API. Exige declarar
 en el artefacto `mcp` con `notion-fetch` y `notion-update-page`. Fuera de Claude

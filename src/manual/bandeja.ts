@@ -4,6 +4,7 @@
    bandeja se puede reconstruir entera a partir de ella. */
 import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
+import { ROTULO_MANDATO, SIN_MANDATO } from './mandato';
 import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
 import {
   VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
@@ -91,7 +92,8 @@ export function seccion(t: Trabajo, todos: Trabajo[]): string {
     ...t.pasos.flatMap((p, i) => [
       ...(p.accion === 'revisar' ? ['La revisión comprueba si el resultado anterior cumple el encargo. Di primero si lo apruebas; si no, enumera los cambios.'] : []),
       rotulo(t, p, i + 1),
-      bloque(contenido(t, p, i + 1)),
+      // Lo que ya dejó hecho con la propuesta se conserva en su hueco.
+      bloque(porDecidir(t, p) ?? contenido(t, p, i + 1)),
     ]),
     ...(evidencias(t).length ? [evidencia(t)] : []),
   ].join('\n\n');
@@ -133,7 +135,15 @@ function propuestas(pagina: string, todos: Trabajo[], persona: string): Propuest
   for (const [, id] of pagina.matchAll(/(?:^|\n)[ \t]*Propuesta ([A-Za-z0-9][\w-]{1,60})\b[^\n]*\n+`{3}/g)) {
     const clave = clavePropuesta(id);
     const texto = bloqueDe(pagina, `Propuesta ${literal(id)}\\b`)?.texto;
-    if (texto && !vistas.has(clave) && !todos.some((t) => t.clave === clave)) vistas.set(clave, leerPropuesta(id, texto, persona));
+    if (texto && !vistas.has(clave) && !todos.some((t) => t.clave === clave)) {
+      const resultados: string[] = [];
+      for (let paso = 1; paso <= 2; paso += 1) {
+        const hecho = bloqueDe(pagina, `(?:^|\\n)[ \\t]*Resultado ${literal(id)}/${paso}\\b`)?.texto.trim();
+        if (!hecho) break;
+        resultados.push(hecho);
+      }
+      vistas.set(clave, { ...leerPropuesta(id, texto, persona), resultados });
+    }
   }
   return [...vistas.values()];
 }
@@ -182,9 +192,13 @@ export class Bandeja {
 
   /** Lleva a Notion lo que falte, lo vuelve a leer para comprobar que quedó
       guardado y trae los resultados nuevos. Repetirlo no duplica nada. */
-  async sincronizar(todos: Trabajo[]): Promise<Sincronizado> {
+  async sincronizar(todos: Trabajo[], mandato: string | null = null): Promise<Sincronizado> {
     let pagina = await this.leer();
     const { nuevas, sinEvidencia, cambios } = diferencias(pagina, todos);
+    const dicho = new RegExp(`${literal(ROTULO_MANDATO)}[^\\n]*`).exec(pagina)?.[0];
+    // Una línea que diga que hay mandato sin que la oficina lo tenga se corrige.
+    const debe = mandato ?? (dicho && SIN_MANDATO);
+    if (dicho && debe && dicho.trim() !== debe) cambios.push({ old_str: dicho, new_str: debe });
     if (cambios.length) {
       await this.escribir({ command: 'update_content', content_updates: cambios });
     }
@@ -199,10 +213,14 @@ export class Bandeja {
         ? { command: 'insert_content', content: textos, position: { type: 'after_content', anchor: GUIA } }
         : { command: 'insert_content', content: `${INTRODUCCION}\n\n${textos}`, position: { type: 'end' } });
     }
-    if (cambios.length || nuevas.length || sinEvidencia.length) {
+    const falta = !!debe && !dicho && pagina.includes(TITULO);
+    if (falta) {
+      await this.escribir({ command: 'insert_content', content: debe, position: { type: 'after_content', anchor: TITULO } });
+    }
+    if (cambios.length || nuevas.length || sinEvidencia.length || falta) {
       pagina = await this.leer();
       const faltan = diferencias(pagina, todos);
-      if (faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length) {
+      if (faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length || (debe && !pagina.includes(debe) && pagina.includes(TITULO) && (falta || dicho))) {
         throw new Error('Notion no muestra todavía todos los cambios. En la oficina sí están guardados.');
       }
     }
