@@ -1,18 +1,18 @@
-import { useSearchParams } from 'react-router-dom';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Copy, Download, ExternalLink, ImagePlus, Pause, Play, Plus, RefreshCw } from 'lucide-react';
 import { encargoParaPegar } from '../../orquestador/encargo';
 import type { EstadoResultado } from '../../orquestador/contrato';
 import { DEPTOS_SIN_LOBBY, porSlug } from '../domain/departamentos';
 import { AGENTES } from '../manual/agentes';
 import { porRol, encargoDeRol, entregablesDeRol } from '../domain/roles';
-import { encargoProduccion, entregablesProduccion, ENTREGABLES_PRODUCCION } from '../manual/produccion';
+import { ESPECIALIDADES_PRODUCCION, encargoProduccion, entregablesProduccion, ENTREGABLES_PRODUCCION } from '../manual/produccion';
 import { useBandeja, type EstadoBandeja } from '../data/bandeja';
 import { idDePagina } from '../manual/bandeja';
 import { DIAS_MAXIMOS, ENCARGOS_MAXIMOS, freno, paraAgrupar, porMandato, propuestaDelicada, usados, vigente } from '../manual/mandato';
 import { canales, type Propuesta } from '../manual/propuestas';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
-import { abrirOficina } from '../manual/sesion';
+import { mensaje, useOficina, type Hacer } from '../data/oficina';
 import {
   VERBO, codigo, constancia, conVersionNueva, correcciones, decidePersona, entregablesDe, esBloqueo, esperaEntrega, faltaEvidencia,
   leerEnlaces, porAprobar, porDecidir, recibidas, respuestaPorAceptar, revisadoPor, revisionesCaducadas, sePublica, situacion, suceso, textoEncargo,
@@ -22,12 +22,8 @@ import { descargar } from '../manual/descargar';
 import { direccion, elegirArchivos, traer } from '../manual/imagenes';
 import '../styles/trabajo.css';
 
-/** Hace algo en la oficina y refresca la pantalla. Falso si falló. */
-type Hacer = (tarea: (o: Oficina) => Promise<unknown>) => Promise<boolean>;
-
 const fecha = (iso: string) => new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' })
   .format(new Date(iso));
-const mensaje = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Lo que se está escribiendo sobrevive a una recarga. */
 function useBorrador(clave: string) {
@@ -45,43 +41,7 @@ function useBorrador(clave: string) {
 }
 
 export function Trabajo() {
-  const oficina = useRef<Oficina | null>(null);
-  const [estado, fijarEstado] = useState<Estado | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState(false);
-  // Sin cambios se conserva el objeto: así la bandeja no se revisa de más.
-  const setEstado = useCallback((nuevo: Estado | null) => fijarEstado((previo) =>
-    (JSON.stringify(previo) === JSON.stringify(nuevo) ? previo : nuevo)), []);
-
-  useEffect(() => {
-    let vigente = true;
-    let soltar: (() => void) | undefined;
-    abrirOficina().then(async (o) => {
-      const refrescar = async () => { const leido = await o.leer(); if (vigente) setEstado(leido); };
-      if (!vigente) return;
-      oficina.current = o;
-      soltar = o.escuchar(() => void refrescar());
-      await refrescar();
-    }).catch((e) => { if (vigente) setError(`No se pudo abrir la oficina. ${mensaje(e)}`); });
-    return () => { vigente = false; soltar?.(); };
-  }, []);
-
-  const hacer = useCallback<Hacer>(async (tarea) => {
-    const o = oficina.current!;
-    setOcupado(true);
-    setError(null);
-    let bien = true;
-    try {
-      await tarea(o);
-    } catch (e) {
-      bien = false;
-      setError(mensaje(e));
-    }
-    setEstado(await o.leer());
-    setOcupado(false);
-    return bien;
-  }, []);
-
+  const { estado, error, ocupado, hacer, oficina } = useOficina();
   return (
     <div className="pila trabajo">
       <header className="trabajo-cab">
@@ -176,7 +136,10 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
   const bandeja = useBandeja();
   const [parametros] = useSearchParams();
   const abiertos = estado.trabajos.filter((t) => t.estado === 'activo' || decidePersona(t, estado.trabajos));
-  const cerrados = estado.trabajos.filter((t) => !abiertos.includes(t));
+  const esperan = estado.trabajos.filter((t) => t.estado === 'propuesto' && t.enMandato);
+  const cerrados = estado.trabajos.filter((t) => !abiertos.includes(t) && !esperan.includes(t));
+  const buscado = parametros.get('encargo');
+  useEffect(() => { if (buscado) document.getElementById(buscado)?.scrollIntoView({ block: 'start' }); }, [buscado]);
   const [nuevo, setNuevo] = useState(estado.trabajos.length === 0 || parametros.has('departamento'));
 
   return (
@@ -210,11 +173,19 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
       {abiertos.map((t) => <Ficha key={t.id} trabajo={t} hacer={hacer} intento={correcciones(t, estado.trabajos).length + 1} />)}
       {abiertos.length === 0 && !nuevo && <p className="aviso">No hay trabajos abiertos. Crea uno para empezar.</p>}
 
+      {esperan.length > 0 && (
+        <section className="tarjeta pila-corta" aria-label="Esperan su turno">
+          <h2>Esperan su turno</h2>
+          <p className="ayuda">Ya están autorizados en su <Link to="/mandatos">mandato</Link>. Empiezan solos cuando aceptes lo que necesitan.</p>
+          <ul className="historial">{esperan.map((t) => <li key={t.id} id={codigo(t)}><b>{t.nombre}</b>. {situacion(t)}.</li>)}</ul>
+        </section>
+      )}
+
       {cerrados.length > 0 && (
         <section className="pila-corta">
           <h2 className="rotulo">Cerrados</h2>
           {cerrados.map((t) => (
-            <details key={t.id} className="tarjeta cerrado">
+            <details key={t.id} id={codigo(t)} open={buscado === codigo(t) || undefined} className="tarjeta cerrado">
               <summary><b>{t.nombre}</b>
                 {t.estado === 'en_revision'
                   ? <span className="estado-trabajo">Versión anterior</span> : <Etiqueta trabajo={t} />}
@@ -425,6 +396,7 @@ function Nuevo({ hacer, cerrar, sugerido, rolSugerido, plantillaSugerida, person
     const trabajo: NuevoTrabajo = {
       clave, titulo: titulo.trim(), instrucciones: rol ? encargoDeRol(rol,instrucciones) : produccion ? encargoProduccion(instrucciones) : instrucciones.trim(),
       entregables: rol ? entregablesDeRol(rol,entregables) : produccion ? entregablesProduccion(entregables) : entregables.trim(),
+      especialidades: rol ? [rol.id] : produccion ? ESPECIALIDADES_PRODUCCION : [],
       publicarEn: produccion || rol ? [] : canales(publicarEn), departamento: rol?.departamento ?? (produccion ? 'operations' : departamento), redacta,
       revisa: produccion || rol || conRevision ? revisa : null,
     };
@@ -498,7 +470,7 @@ function Nuevo({ hacer, cerrar, sugerido, rolSugerido, plantillaSugerida, person
 
 function Ficha({ trabajo, hacer, intento }: { trabajo: TrabajoManual; hacer: Hacer; intento: number }) {
   return (
-    <article className="tarjeta ficha" aria-label={trabajo.nombre}
+    <article className="tarjeta ficha" id={codigo(trabajo)} aria-label={trabajo.nombre}
              style={{ ['--c' as any]: porSlug(trabajo.departamento)?.color }}>
       <header>
         <h2>{trabajo.nombre}</h2>
@@ -798,7 +770,7 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
   const enNotion = !!bandeja.ultima;
   const encargo = enNotion
     ? `Atiende el encargo ${codigo(trabajo)} de la bandeja de la oficina, en https://www.notion.so/${bandeja.pagina}. Escribe el resultado allí, en su hueco PENDIENTE. No envíes ni publiques nada.`
-    : [encargoParaPegar(paso), ...(paso.accion === 'revisar' ? [notaVersion(versionActual(trabajo, revisadoPor(trabajo, paso)!) ?? 1)] : [])].join('\n\n');
+    : [encargoParaPegar(paso), ...trabajo.apoyos.map((a) => `Resultado aceptado de ${a.codigo}, para partir de él:\n${a.texto}`), ...(paso.accion === 'revisar' ? [notaVersion(versionActual(trabajo, revisadoPor(trabajo, paso)!) ?? 1)] : [])].join('\n\n');
   const traida = porDecidir(trabajo, paso);
   const vacia = !respuesta.trim();
   // Lo que se esté escribiendo aquí no se pisa; una respuesta anterior de Notion, sí.
@@ -876,6 +848,7 @@ function Correccion({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; ha
         instrucciones: redaccion.entrada.instrucciones,
         entregables: redaccion.entrada.entregables,
         departamento: t.departamento,
+        especialidades: redaccion.entrada.especialidades,
         redacta: redaccion.agente,
         revisa: revision?.agente ?? null,
         correccion: { version_anterior: redaccion.salida!.texto, observaciones: observaciones.trim() },
