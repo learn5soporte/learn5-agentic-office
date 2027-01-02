@@ -4,7 +4,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Conflicto } from '../manual/almacenamiento';
 import { Bandeja, elegirConector, type Sincronizado } from '../manual/bandeja';
+import { lineaMandato } from '../manual/mandato';
 import { abrirOficina } from '../manual/sesion';
+import { codigo } from '../manual/trabajos';
 
 export interface EstadoBandeja {
   /** Falso donde no hay conector, por ejemplo fuera de Claude. */
@@ -14,10 +16,12 @@ export interface EstadoBandeja {
   fallo: string | null;
   ultima: Sincronizado | null;
   sincronizar: () => void;
+  /** Devuelve a la página el texto que se autorizó. */
+  restaurar: (codigo: string) => Promise<void>;
   elegir: (pagina: string | null) => Promise<void>;
 }
 const NADA: EstadoBandeja = {
-  disponible: false, pagina: null, ocupada: false, fallo: null, ultima: null, sincronizar: () => {}, elegir: async () => {},
+  disponible: false, pagina: null, ocupada: false, fallo: null, ultima: null, sincronizar: () => {}, restaurar: async () => {}, elegir: async () => {},
 };
 const Ctx = createContext<EstadoBandeja>(NADA);
 export const useBandeja = () => useContext(Ctx);
@@ -51,9 +55,11 @@ export function ProveedorBandeja({ children }: { children: React.ReactNode }) {
         if (!conector || !elegida || !estado) return;
         setOcupada(true);
         cuando.current = Date.now();
-        const leido = await new Bandeja(conector, elegida, estado.persona).sincronizar(estado.trabajos);
+        const leido = await new Bandeja(conector, elegida, estado.persona).sincronizar(estado.trabajos, lineaMandato(estado));
         // Anotarlo avisa del cambio, y la vuelta siguiente actualiza el estado en Notion.
         if (Object.keys(leido.respuestas).length) await oficina.recibir(leido.respuestas);
+        // Solo hace algo si la persona activó un mandato y sigue vigente.
+        await oficina.aplicarMandato();
         setUltima(leido);
         setFallo(null);
       } catch (e) {
@@ -88,5 +94,13 @@ export function ProveedorBandeja({ children }: { children: React.ReactNode }) {
     sincronizar();
   }, [sincronizar]);
 
-  return <Ctx.Provider value={{ disponible, pagina, ocupada, fallo, ultima, sincronizar, elegir }}>{children}</Ctx.Provider>;
+  const restaurar = useCallback(async (cual: string) => {
+    const [conector, oficina] = await Promise.all([elegirConector(), abrirOficina()]);
+    const [elegida, estado] = [await oficina.bandeja(), await oficina.leer()];
+    const t = estado?.trabajos.find((x) => codigo(x) === cual);
+    if (conector && elegida && t) await new Bandeja(conector, elegida, estado!.persona).restaurar(t);
+    sincronizar();
+  }, [sincronizar]);
+
+  return <Ctx.Provider value={{ disponible, pagina, ocupada, fallo, ultima, sincronizar, restaurar, elegir }}>{children}</Ctx.Provider>;
 }

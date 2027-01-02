@@ -92,6 +92,34 @@ confirmar que se publicó.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
   automática entre agentes.
 
+### Mandato interno
+
+`src/manual/mandato.ts` permite que la persona autorice de antemano un solo paso:
+pasar a revisión el resultado de encargos que ella ya autorizó. Nace apagado: solo
+existe si lo activa en la oficina, y puede retirarlo cuando quiera.
+
+| Límite | Cómo se impone |
+|---|---|
+| Procedencia | No registra propuestas. El conector de Notion no dice quién escribió cada línea, así que lo que llega de allí es un dato: la autorización es siempre de la persona, en la oficina, una a una o en grupo |
+| Alcance | Departamentos elegidos, y siempre un agente que hace y otro que revisa. Una propuesta que mencione publicar, enviar, pagar, borrar o producción queda fuera |
+| Plazas | Hasta 50. Se aparta una (`mandato_reservar`) en el mismo cambio que autoriza el encargo, antes de que nadie trabaje. Sin código ENC no se empieza nada |
+| Plazo | Hasta 30 días. Un resultado que llega con la oficina cerrada se juzga con lo que valga al abrirla |
+| Qué queda para la persona | Registrar, aceptar el resultado final, anotar la evidencia y todo lo que publique, envíe o gaste |
+| Parada | Un bloqueo, un fallo sin ver, una revisión de otra versión, sin versión o con peros, y la oficina en pausa. También lo que dejó pendiente un mandato anterior |
+| Revisión favorable | «APROBADO» en el primer renglón, la versión vigente, «Cambios pendientes: ninguno» y ningún pero |
+| Rastro | `mandato_activar`, `mandato_retirar`, `mandato_reservar` y `mandato_revisar` en la bitácora |
+
+La bandeja dice en una línea si hay mandato, sus límites y cuántas plazas quedan.
+Esa línea no autoriza a empezar nada y puede estar atrasada, porque la oficina
+solo la corrige cuando alguien la abre. Cambiarla en Notion no activa nada.
+
+La oficina avisa si en la página hay un código ENC que no autorizó, o si alguien
+cambió el texto de un encargo, y permite volver a poner el autorizado.
+
+«Decidir de una vez» reúne las propuestas sin problemas ni palabras delicadas y
+las revisiones favorables, con o sin mandato. Las palabras delicadas son un aviso
+para leer con calma, no un filtro de seguridad: la garantía es que decide la persona.
+
 La bandeja usa el conector de Notion de quien abre la oficina, dentro de un
 artefacto de Claude: no hay claves en la página ni costo de API. Exige declarar
 en el artefacto `mcp` con `notion-fetch` y `notion-update-page`. Fuera de Claude

@@ -63,7 +63,12 @@
 .turno { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding-top: var(--s3); }
 .turno .formulario { margin-top: var(--s3); }
 .trabajo .sin-margen { margin: 0; }
-.entregables { display: grid; gap: var(--s4); margin: 0; padding: 0; list-style: none; }
+.casillas { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s2); margin: 0; padding: 0; border: 0; list-style: none; }
+.casillas legend { padding: 0; font-size: 14px; font-weight: 600; }
+.casillas label { display: flex; gap: var(--s2); align-items: center; min-height: 40px; overflow-wrap: anywhere; }
+.trabajo .casillas input[type="checkbox"] { width: 20px; min-width: 0; height: 20px; min-height: 0; margin: 0; padding: 0; flex: none; }
+.casillas b { display: block; }
+.entregables { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
 .entregables b { overflow-wrap: anywhere; }
 .entregables .hecho { display: grid; gap: var(--s2); }
 .imagenes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }

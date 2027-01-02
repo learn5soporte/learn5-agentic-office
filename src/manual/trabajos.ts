@@ -15,6 +15,7 @@ export const SUCESOS: Record<string, string> = {
   aprobar_imagenes: 'Imágenes aprobadas', publicar: 'Publicado', entregar: 'Entregado', reabrir: 'Vuelve a estar sin entregar',
   recibir: 'Llegó de Notion', adoptar: 'Se usa la versión nueva', conservar: 'Se conserva la versión aceptada',
   desbloquear: 'Bloqueo respondido', revisar_version: 'Revisión anotada', aceptar_revision: 'Revisión aceptada',
+  mandato_reservar: 'Cubierto por el mandato interno', mandato_revisar: 'Pasado a revisión por el mandato interno',
   rechazar_revision: 'La revisión pide cambios', evidencia: 'Evidencia anotada', descartar_entregable: 'Entregable descartado',
 };
 

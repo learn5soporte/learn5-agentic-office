@@ -1,65 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { crearInstantanea } from '../data/instantanea';
-import { Bandeja, idDePagina, type Conector } from '../manual/bandeja';
-import type { Almacenamiento, Imagenes } from '../manual/almacenamiento';
-import { Oficina, type NuevoTrabajo } from '../manual/oficina';
+import { Bandeja, idDePagina } from '../manual/bandeja';
+import { Oficina } from '../manual/oficina';
 import { leerPropuesta } from '../manual/propuestas';
 import { codigo, conVersionNueva, entregablesDe, evidencias, faltaEvidencia, leerEnlaces, porDecidir, situacion } from '../manual/trabajos';
+import { alDia, enMemoria, encargo, notion, oficinaNueva } from './utiles';
+import type { NuevoTrabajo } from '../manual/oficina';
 
 afterEach(() => vi.unstubAllGlobals());
-
-const enMemoria = (): Almacenamiento => {
-  let copia: string | null = null;
-  let imagenes: Imagenes = {};
-  return {
-    donde: 'en la prueba',
-    leer: async () => copia,
-    guardar: async (c) => { copia = c; },
-    cambio: async () => false,
-    bandeja: async () => null,
-    fijarBandeja: async () => {},
-    imagenes: async () => imagenes,
-    fijarImagenes: async (todas) => { imagenes = todas; },
-  };
-};
-
-/** Lo que hace Notion con las dos herramientas que se usan. */
-function notion(inicial = '## Otra sección\nTexto previo.') {
-  const estado = { texto: inicial, escrituras: 0, truncada: false, ignora: false };
-  const conector: Conector = {
-    async callTool(_servidor, herramienta, entrada: any) {
-      if (herramienta === 'notion-fetch') {
-        return { payload: { text: `<content>\n${estado.texto}\n</content>`, truncated: estado.truncada } };
-      }
-      estado.escrituras += 1;
-      if (estado.ignora) return {};
-      if (entrada.command === 'update_content') {
-        for (const { old_str, new_str } of entrada.content_updates) {
-          expect(estado.texto.split(old_str)).toHaveLength(2);
-          estado.texto = estado.texto.split(old_str).join(new_str);
-        }
-      } else if (entrada.position.type === 'end') {
-        estado.texto += `\n${entrada.content}`;
-      } else {
-        expect(estado.texto.split(entrada.position.anchor)).toHaveLength(2);
-        const i = estado.texto.indexOf('\n', estado.texto.indexOf(entrada.position.anchor));
-        estado.texto = `${estado.texto.slice(0, i)}\n${entrada.content}${estado.texto.slice(i)}`;
-      }
-      return {};
-    },
-  };
-  return { estado, bandeja: new Bandeja(conector, 'pagina') };
-}
-
-const encargo = (cambios: Partial<NuevoTrabajo> = {}): NuevoTrabajo => ({
-  clave: crypto.randomUUID(), titulo: 'Post *navideño*', instrucciones: 'Escribe\n```\nalgo\n```\n## con marcas',
-  departamento: 'creative', redacta: 'ChatGPT', revisa: 'Claude', ...cambios,
-});
-async function oficinaNueva() {
-  const oficina = await Oficina.abrir(enMemoria());
-  await oficina.crear('Empresa ficticia', 'Persona');
-  return { oficina, trabajos: async () => (await oficina.leer())!.trabajos };
-}
 
 it('lleva los encargos a Notion una sola vez y trae la respuesta de cada agente', async () => {
   const { oficina, trabajos } = await oficinaNueva();
@@ -217,17 +165,6 @@ it('aprobar el resultado no cierra el encargo: sigue abierto hasta que la person
   expect(await ver()).toMatchObject({ situacion: 'Cerrado sin entrega', abiertas: 0 });
   expect(estado.texto).toContain('Publicación: no se hará. Pasó la fecha.');
 }, 30_000);
-
-/** Como la oficina: anota lo que llega y vuelve a poner Notion al día. */
-async function alDia(oficina: Oficina, bandeja: Bandeja) {
-  const leer = async () => (await oficina.leer())!.trabajos;
-  const { respuestas, propuestas } = await bandeja.sincronizar(await leer());
-  if (Object.keys(respuestas).length) {
-    await oficina.recibir(respuestas);
-    expect((await bandeja.sincronizar(await leer())).respuestas).toEqual({});
-  }
-  return { propuestas, trabajos: await leer() };
-}
 
 it('lo que responde un agente cambia el estado antes de aceptarlo, y dos respuestas seguidas no se pierden', async () => {
   const REVISION = 'CAMBIOS\nVersión revisada: 1\nNo vale como total.';

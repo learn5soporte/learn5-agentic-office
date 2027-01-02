@@ -4,6 +4,7 @@
    bandeja se puede reconstruir entera a partir de ella. */
 import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
+import { ROTULO_MANDATO, SIN_MANDATO } from './mandato';
 import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
 import {
   VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
@@ -94,7 +95,7 @@ export function seccion(t: Trabajo, todos: Trabajo[]): string {
     ...t.pasos.flatMap((p, i) => [
       ...(p.accion === 'revisar' ? ['La revisión comprueba si el resultado anterior cumple el encargo. Di primero si lo apruebas; si no, enumera los cambios.'] : []),
       rotulo(t, p, i + 1),
-      bloque(contenido(t, p, i + 1)),
+      bloque(porDecidir(t, p) ?? contenido(t, p, i + 1)),
     ]),
     ...(evidencias(t).length ? [evidencia(t)] : []),
   ].join('\n\n');
@@ -129,6 +130,32 @@ export interface Sincronizado {
   respuestas: Record<string, string>;
   /** Encargos que alguien propuso en Notion y la oficina no ha registrado. */
   propuestas: Propuesta[];
+  /** Códigos ENC escritos en la página que esta oficina nunca autorizó. */
+  ajenos: string[];
+  /** Encargos cuyo texto en Notion ya no es el que la persona autorizó. */
+  alterados: string[];
+}
+
+/* La página la puede editar cualquiera con acceso. La oficina no sabe quién
+   escribió qué, pero sí lo que ella autorizó: lo que no coincide, se dice. */
+const juntar = (texto: string) => texto.replace(/\s+/g, ' ').trim();
+export function sospechas(pagina: string, todos: Trabajo[]): Pick<Sincronizado, 'ajenos' | 'alterados'> {
+  const propios = publicables(todos);
+  const escritos = new Set([...pagina.matchAll(/(ENC-[0-9a-f]{8}) · Estado: /g)].map((m) => m[1]));
+  return {
+    ajenos: [...escritos].filter((c) => !propios.some((t) => codigo(t) === c)),
+    alterados: propios.filter((t) => {
+      const escrito = encargoEscrito(pagina, t);
+      return escrito && juntar(escrito.texto) !== juntar(encargo(t));
+    }).map(codigo),
+  };
+}
+/** El bloque «Encargo:» de un encargo, tal como está ahora en la página. */
+function encargoEscrito(pagina: string, t: Trabajo) {
+  const desde = pagina.indexOf(`${codigo(t)} · Estado: `);
+  if (desde < 0) return null;
+  const resto = pagina.slice(desde);
+  return bloqueDe(resto.slice(0, resto.indexOf(`Resultado ${codigo(t)}/1 · `)), 'Encargo:');
 }
 
 function propuestas(pagina: string, todos: Trabajo[], persona: string): Propuesta[] {
@@ -136,7 +163,9 @@ function propuestas(pagina: string, todos: Trabajo[], persona: string): Propuest
   for (const [, id] of pagina.matchAll(/(?:^|\n)[ \t]*Propuesta ([A-Za-z0-9][\w-]{1,60})\b[^\n]*\n+`{3}/g)) {
     const clave = clavePropuesta(id);
     const texto = bloqueDe(pagina, `Propuesta ${literal(id)}\\b`)?.texto;
-    if (texto && !vistas.has(clave) && !todos.some((t) => t.clave === clave)) vistas.set(clave, leerPropuesta(id, texto, persona));
+    if (texto && !vistas.has(clave) && !todos.some((t) => t.clave === clave)) {
+      vistas.set(clave, leerPropuesta(id, texto, persona));
+    }
   }
   return [...vistas.values()];
 }
@@ -185,9 +214,13 @@ export class Bandeja {
 
   /** Lleva a Notion lo que falte, lo vuelve a leer para comprobar que quedó
       guardado y trae los resultados nuevos. Repetirlo no duplica nada. */
-  async sincronizar(todos: Trabajo[]): Promise<Sincronizado> {
+  async sincronizar(todos: Trabajo[], mandato: string | null = null): Promise<Sincronizado> {
     let pagina = await this.leer();
     const { nuevas, sinEvidencia, cambios } = diferencias(pagina, todos);
+    const dicho = new RegExp(`${literal(ROTULO_MANDATO)}[^\\n]*`).exec(pagina)?.[0];
+    // Una línea que diga que hay mandato sin que la oficina lo tenga se corrige.
+    const debe = mandato ?? (dicho && SIN_MANDATO);
+    if (dicho && debe && dicho.trim() !== debe) cambios.push({ old_str: dicho, new_str: debe });
     if (cambios.length) {
       await this.escribir({ command: 'update_content', content_updates: cambios });
     }
@@ -202,10 +235,14 @@ export class Bandeja {
         ? { command: 'insert_content', content: textos, position: { type: 'after_content', anchor: GUIA } }
         : { command: 'insert_content', content: `${INTRODUCCION}\n\n${textos}`, position: { type: 'end' } });
     }
-    if (cambios.length || nuevas.length || sinEvidencia.length) {
+    const falta = !!debe && !dicho && pagina.includes(TITULO);
+    if (falta) {
+      await this.escribir({ command: 'insert_content', content: debe, position: { type: 'after_content', anchor: TITULO } });
+    }
+    if (cambios.length || nuevas.length || sinEvidencia.length || falta) {
       pagina = await this.leer();
       const faltan = diferencias(pagina, todos);
-      if (faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length) {
+      if (faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length || (debe && !pagina.includes(debe) && pagina.includes(TITULO) && (falta || dicho))) {
         throw new Error('Notion no muestra todavía todos los cambios. En la oficina sí están guardados.');
       }
     }
@@ -217,7 +254,15 @@ export class Bandeja {
         if (texto && texto !== p.salida?.texto.trim() && texto !== recibidas(t, p).at(-1)) respuestas[p.tarea] = texto;
       });
     }
-    return { cuando: new Date().toISOString(), respuestas, propuestas: propuestas(pagina, todos, this.persona) };
+    return { cuando: new Date().toISOString(), respuestas, propuestas: propuestas(pagina, todos, this.persona), ...sospechas(pagina, todos) };
+  }
+
+  /** Vuelve a escribir el encargo que la persona autorizó, si alguien lo cambió. */
+  async restaurar(t: Trabajo) {
+    const escrito = encargoEscrito(await this.leer(), t);
+    if (escrito) {
+      await this.escribir({ command: 'update_content', content_updates: [{ old_str: escrito.entero, new_str: `Encargo:\n${bloque(encargo(t))}` }] });
+    }
   }
 
   private async leer(): Promise<string> {

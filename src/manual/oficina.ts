@@ -5,6 +5,7 @@ import type { Almacenamiento, Imagen, Imagenes } from './almacenamiento';
 import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
+import { faltaLimites, fuera, siguienteAccion, vigente, freno, usados, type Limites, type Mandato } from './mandato';
 import { problemasTrabajo, type Propuesta } from './propuestas';
 import {
   conVersiones, entregablesDe, esBloqueo, faltaEvidencia, faltaVersion, porDecidir, recibidas, revisadoPor, textoEncargo,
@@ -68,6 +69,9 @@ export interface Estado {
   modo: string;
   detenido: boolean;
   costoUsd: number;
+  /** El último que activó la persona, si no lo ha retirado. Puede haber vencido. */
+  mandato: Mandato | null;
+  huboMandato: boolean;
   trabajos: Trabajo[];
 }
 
@@ -77,6 +81,11 @@ const CONSULTA = `
     'persona', (select nombre from core.miembros where usuario_id = auth.uid()),
     'modo', c.modo, 'detenido', c.detenido,
     'costoUsd', (select coalesce(sum(costo_usd), 0) from core.orq_consumo),
+    'huboMandato', exists (select 1 from core.eventos where accion = 'mandato_activar'),
+    'mandato', (select case when m.accion = 'mandato_activar'
+        then m.detalle || jsonb_build_object('id', m.id, 'desde', m.cuando) end
+      from core.eventos m where m.entidad = 'orq_control' and m.accion in ('mandato_activar', 'mandato_retirar')
+      order by m.cuando desc limit 1),
     'trabajos', (select coalesce(json_agg(json_build_object(
       'id', f.id, 'clave', f.clave, 'nombre', f.nombre, 'estado', f.estado, 'motivo', f.motivo, 'creado', f.creado,
       'departamento', (select t.departamento from core.tareas t join core.orq_pasos p on p.tarea_id = t.id
@@ -209,7 +218,7 @@ export class Oficina {
     const [{ id }] = await this.pedir<{ id: string }>(
       'select core.orq_proponer($1, $2, $3, $4, $5) as id',
       [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
-    if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
+    if (autorizar) await this.darPermiso(id);
     return id;
   }
 
@@ -228,8 +237,55 @@ export class Oficina {
     });
   }
 
-  autorizar(trabajo: string) {
-    return this.cambiar(() => this.pedir('select core.orq_autorizar($1)', [trabajo]));
+  /** Autoriza de antemano el trabajo interno que quepa en unos límites. */
+  activarMandato(limites: Limites) {
+    return this.cambiar(async () => {
+      const falta = faltaLimites(limites);
+      if (falta) throw new Error(falta);
+      const { departamentos, agentes, maximo, hasta } = limites;
+      await this.anotarControl('mandato_activar', { departamentos, agentes, maximo, hasta });
+    });
+  }
+
+  retirarMandato() { return this.cambiar(() => this.anotarControl('mandato_retirar', {})); }
+
+  private anotarControl(accion: string, detalle: Record<string, unknown>) {
+    return this.pedir(`insert into core.eventos (actor, entidad, accion, detalle)
+      values (auth.uid()::text, 'orq_control', $1, $2)`, [accion, JSON.stringify(detalle)]);
+  }
+
+  /** Aparta una plaza del mandato para un encargo que la persona acaba de
+      autorizar. Va en el mismo cambio que la autorización: o están las dos, o ninguna. */
+  private async reservar(id: string) {
+    const e = (await this.estado())!;
+    const m = vigente(e);
+    const t = e.trabajos.find((x) => x.id === id)!;
+    if (!m || e.detenido || freno(e.trabajos) || usados(m, e.trabajos) >= m.maximo || fuera(m, t)) return;
+    await this.anotar(id, 'mandato_reservar', { mandato: m.id, hasta: m.hasta });
+  }
+
+  /** Pasa a revisión los resultados que el mandato vigente cubre, y nada más. */
+  async aplicarMandato(): Promise<number> {
+    for (let hechas = 0; ; hechas += 1) {
+      const e = await this.leer();
+      if (!e || !siguienteAccion(e)) return hechas;
+      await this.cambiar(async () => {
+        // Se vuelve a mirar dentro del turno: la persona pudo retirarlo.
+        const accion = siguienteAccion((await this.estado())!);
+        if (!accion) return;
+        const { trabajo: { id, pasos: [{ tarea, estado }] }, texto } = accion;
+        if (estado !== 'running') await this.pedir('select core.orq_tomar_manual($1)', [tarea]);
+        await this.cerrarPaso(tarea, 'completada', texto, null);
+        await this.anotar(id, 'mandato_revisar', {});
+      });
+    }
+  }
+
+  autorizar(trabajo: string) { return this.cambiar(() => this.darPermiso(trabajo)); }
+
+  private async darPermiso(id: string) {
+    await this.pedir('select core.orq_autorizar($1)', [id]);
+    await this.reservar(id);
   }
 
   /** Devuelve por qué no se puede empezar, o nulo si ya está en marcha. */
@@ -242,23 +298,25 @@ export class Oficina {
   }
 
   entregar(tarea: string, estado: EstadoResultado, texto: string, motivo: string | null) {
-    return this.cambiar(async () => {
-      const t = (await this.estado())?.trabajos.find((x) => x.pasos.some((p) => p.tarea === tarea));
-      const paso = t?.pasos.find((p) => p.tarea === tarea);
-      const revisado = t && paso && revisadoPor(t, paso);
-      const sobre = revisado?.version;
-      // Un cierre sin resultado no es una revisión: no dice nada de ninguna versión.
-      const falta = estado !== 'fallida' && t && paso && faltaVersion(t, paso, texto);
-      if (falta) throw new Error(falta);
-      if (paso?.reabierta) {
-        if (estado === 'fallida') throw new Error('Ya hay un resultado: acepta la revisión nueva o pide cambios.');
-        await this.anotar(t!.id, estado === 'completada' ? 'aceptar_revision' : 'rechazar_revision', { tarea, texto, sobre });
-        return;
-      }
-      await this.pedir('select core.orq_entregar($1, $2, $3, $4)',
-        [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]);
-      if (revisado && estado !== 'fallida') await this.anotar(t!.id, 'revisar_version', { tarea, sobre });
-    });
+    return this.cambiar(() => this.cerrarPaso(tarea, estado, texto, motivo));
+  }
+
+  private async cerrarPaso(tarea: string, estado: EstadoResultado, texto: string, motivo: string | null) {
+    const t = (await this.estado())?.trabajos.find((x) => x.pasos.some((p) => p.tarea === tarea));
+    const paso = t?.pasos.find((p) => p.tarea === tarea);
+    const revisado = t && paso && revisadoPor(t, paso);
+    const sobre = revisado?.version;
+    // Un cierre sin resultado no es una revisión: no dice nada de ninguna versión.
+    const falta = estado !== 'fallida' && t && paso && faltaVersion(t, paso, texto);
+    if (falta) throw new Error(falta);
+    if (paso?.reabierta) {
+      if (estado === 'fallida') throw new Error('Ya hay un resultado: acepta la revisión nueva o pide cambios.');
+      await this.anotar(t!.id, estado === 'completada' ? 'aceptar_revision' : 'rechazar_revision', { tarea, texto, sobre });
+      return;
+    }
+    await this.pedir('select core.orq_entregar($1, $2, $3, $4)',
+      [tarea, estado, JSON.stringify(texto ? { texto } : null), motivo]);
+    if (revisado && estado !== 'fallida') await this.anotar(t!.id, 'revisar_version', { tarea, sobre });
   }
 
   cancelar(trabajo: string) {
