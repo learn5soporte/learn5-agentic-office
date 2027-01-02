@@ -46,6 +46,9 @@ export function Especialidad() {
   const dep = porSlug(e.departamento)!;
   const quien = (x: string) => (x === 'humano' ? 'Una persona' : x);
   const activacion = (EJECUTORES[ficha.ejecutor] ?? EJECUTORES.humano).activacion;
+  // con un encargo abierto manda su reparto, no el de la configuración
+  const delEncargo = ficha.tareas.find((t) => !['completed', 'cancelled', 'failed'].includes(t.estado) && t.responsable !== ficha.ejecutor)?.responsable;
+  const revisor = ficha.asignado === 'encargo' ? delEncargo ?? 'Nadie más en este encargo' : quien(e.revisor);
   const antes = e.depende.map(especialidad).filter((x): x is Esp => !!x);
   const despues = ESPECIALIDADES.filter((x) => x.depende.includes(e.id));
   const esHumano = !(ficha.ejecutor in EJECUTORES);
@@ -64,7 +67,7 @@ export function Especialidad() {
               <dt>{ficha.asignado === 'encargo' ? 'La ejecuta, según el encargo' : 'La ejecuta, si no se dice otra cosa'}</dt>
               <dd>{ficha.ejecutor}<small>{activacion}</small></dd>
             </div>
-            <div><dt>Lo revisa</dt><dd>{quien(e.revisor)}<small>Nadie revisa su propio trabajo. La aprobación final es tuya.</small></dd></div>
+            <div><dt>Lo revisa</dt><dd>{revisor}<small>Nadie revisa su propio trabajo. La aprobación final es tuya.</small></dd></div>
             <div><dt>Conexión</dt><dd>{esHumano ? 'Trabajo de una persona' : 'Sin sesión de IA conectada'}<small>{esHumano ? 'Aquí no interviene ninguna IA.' : 'Es una especialidad configurada. La oficina solo sabe lo que se escribe en la bandeja.'}</small></dd></div>
           </dl>
           <div className="ficha-acc">

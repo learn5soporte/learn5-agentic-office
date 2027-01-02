@@ -19,12 +19,12 @@ PLANTA = {
 PUESTOS = {
     'strategy-planning': (2.3, 2.1, 50), 'strategy-research': (8.1, 5.2, 30), 'strategy-coordination': (7.4, 1.3, 40),
     'growth-research': (2.5, 4.3, 52), 'growth-proposals': (5.6, 1.6, 45), 'growth-followup': (8.6, 3.7, 32),
-    'creative-brand': (2.2, 4.9, 55), 'creative-design': (3.4, 1.7, 50), 'creative-copy': (4.7, 3.6, 42), 'creative-social': (7.3, 4.6, 40), 'creative-analytics': (7.1, 2.9, 40),
+    'creative-brand': (2.2, 4.9, 55), 'creative-design': (3.4, 1.7, 50), 'creative-copy': (5.35, 3.3, 42), 'creative-social': (7.3, 4.6, 40), 'creative-analytics': (7.1, 2.9, 40),
     'operations-project': (1.9, 5.5, 55), 'operations-instruction': (1.9, 2.3, 55), 'operations-content': (5.4, 1.0, 50), 'operations-qa': (5.2, 5.1, 42),
     'operations-visual': (7.9, 5.6, 35), 'operations-media': (11.5, 4.9, 30), 'operations-lms': (9.0, 1.5, 40),
-    'innovation-product': (2.4, 3.1, 55), 'innovation-research': (4.9, 4.9, 45), 'innovation-academy': (7.3, 2.0, 35),
+    'innovation-product': (2.4, 3.1, 55), 'innovation-research': (4.9, 4.9, 45), 'innovation-academy': (6.6, 1.2, 35),
     'finance-costs': (3.1, 2.6, 50), 'finance-admin': (8.0, 3.6, 35),
-    'tech-engineering': (3.0, 2.0, 50), 'tech-integrations': (5.6, 4.5, 42), 'tech-quality': (8.1, 1.9, 38),
+    'tech-engineering': (3.0, 2.0, 50), 'tech-integrations': (5.6, 4.5, 42), 'tech-quality': (7.3, 1.0, 38),
 }
 
 

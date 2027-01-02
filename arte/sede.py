@@ -13,10 +13,10 @@ FIG = 1.4
 PUESTOS = {
     'strategy-planning': (487, 262), 'strategy-research': (652, 236), 'strategy-coordination': (572, 284),
     'growth-research': (296, 288), 'growth-proposals': (404, 297), 'growth-followup': (338, 224),
-    'creative-brand': (737, 215), 'creative-design': (697, 262), 'creative-copy': (738, 312), 'creative-social': (846, 282), 'creative-analytics': (790, 316),
+    'creative-brand': (737, 215), 'creative-design': (697, 262), 'creative-copy': (738, 312), 'creative-social': (806, 268), 'creative-analytics': (778, 322),
     'operations-project': (318, 346), 'operations-instruction': (352, 392), 'operations-content': (296, 405), 'operations-qa': (254, 358),
     'operations-visual': (242, 418), 'operations-media': (146, 388), 'operations-lms': (188, 430),
-    'innovation-product': (782, 394), 'innovation-research': (842, 400), 'innovation-academy': (872, 352),
+    'innovation-product': (782, 394), 'innovation-research': (822, 408), 'innovation-academy': (884, 380),
     'finance-costs': (352, 566), 'finance-admin': (296, 570),
     'tech-engineering': (728, 560), 'tech-integrations': (880, 542), 'tech-quality': (812, 590),
 }
@@ -95,7 +95,7 @@ def contenido():
     f = dentro('operations', 8.3); pantalla(1.1, 2.25, .4, 2.5, 'kanban', 0, .3, BLANCO); pantalla(-1.7, 2.25, .4, 2.4, 'mapa-curso', 0, .3, BLANCO); mesa(-1.3, .9, .6, .73); [silla(-1.3 + .95 * math.cos(math.radians(a)), .9 + .95 * math.sin(math.radians(a)), a - 90, c['operations'], True) for a in (100, 220, 340)]; f()
     f = dentro('operations', 9.9, -1.5, 90); tripode(-.9, .1, -120); f()
     f = dentro('finance', 8.5); pantalla(-.9, 2.35, .4, 2.5, 'dona', 0, .35, BLANCO); archivo(1.6, 2.0, n=3); escritorio(-1.4, .7, 0, ('calc', 'linea'), 1.7, c['finance']); caja_fuerte(1.5, .45, 0); f()
-    f = dentro('lobby', 7.6); torno([(1.5, 0), (1.5, .95), (1.6, .97), (1.6, 1.03), (1.05, 1.03), (1.05, .97), (1.1, .9), (1.1, 0)], mat('#FFFFFF', .35), n=64); sector(1.505, 1.52, 0, 360, .3, .05, mat(TURQUESA, .4, luz=.4), 48); f()
+    f = dentro('lobby', 7.6); torno([(1.5, 0), (1.5, .95), (1.6, .97), (1.6, 1.03), (1.05, 1.03), (1.05, .97), (1.1, .9), (1.1, 0)], mat('#FFFFFF', .35), n=64); sector(1.505, 1.52, 0, 360, .3, .05, mat(TURQUESA, .4, luz=.4), 48); cil(0, 0, .05, 1.12, .03, mat('#DCE8F0', .6), 48); f()
     for s, g in ((-1, 90), (1, 0)): f = dentro('lobby', 9.1, s * 2.4, g); sofa(0, 0, 0, 1.5, '#F3F6F7', TURQUESA); f()
     for s in (-1, 1): f = dentro('lobby', 11.4, s * 1.7, 0); planta(0, 0, 1.5); f()
     for s, r, u, h in (('strategy', 10.9, -3.6, 1.5), ('strategy', 10.9, 3.6, 1.5), ('growth', 11.1, -3.5, 1.4), ('creative', 11., 3.6, 1.4), ('innovation', 11.2, -.8, 1.5), ('tech', 11.2, 2.2, 1.3), ('tech', 5.6, .9, 1.1), ('finance', 11.2, 1.6, 1.3), ('finance', 5.7, -.9, 1.1), ('operations', 11.1, .9, 1.4)):

@@ -24,7 +24,7 @@
   display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--t); color: #fff;
   box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(0, 45, 90, .3);
 }
-.figura .marca-estado { position: absolute; left: 50%; top: -3%; transform: translate(-50%, -50%); }
+.figura .marca-estado { position: absolute; left: 50%; top: 1%; transform: translate(-50%, -50%); }
 .figura.viva .marca-estado svg { fill: currentColor; }
 
 .retrato {

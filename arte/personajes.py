@@ -432,7 +432,7 @@ ELENCO = {
     'strategy-coordination': R(c='r', piel='e', pelo='negro', corte='rapado', auricular='micro', tarjeta=1, traje='camisa', manga='media', ropa='#DCEBF5', pantalon='#1D3852', acento=S, usa='portapapeles', dib='lista', pose='sujeta', lapiz=TURQUESA),
     'growth-research': R(c='e', piel='d', pelo='negro', corte='afro', traje='cuello', ropa='#FFFFFF', pantalon=G, acento=G, usa='tableta', dib='barras', pose='sujeta', ladea=6),
     'growth-proposals': R(c='r', piel='a', pelo='castano', corte='lado', traje='americana', ropa='#24415C', dentro='#FFFFFF', corbata=G, pantalon='#24415C', acento=G, usa='carpeta', dib='texto', pose='costado'),
-    'growth-followup': R(c='e', piel='b', pelo='castano', corte='ondas', traje='americana', ropa='#E9E2D5', dentro=G, pantalon='#33495D', acento=G, usa='telefono', dib='lista', pose='oido'),
+    'growth-followup': R(c='e', piel='b', pelo='castano', corte='ondas', traje='americana', ropa='#E9E2D5', dentro=G, pantalon='#33495D', acento=G, usa='telefono', dib='lista', pose='mira'),
     'creative-brand': R(c='r', piel='b', pelo='negro', corte='tupe', barba=1, traje='cuello', ropa='#1C2733', pantalon='#3A4C5C', acento=C, usa='abanico', pose='mira', deportivo=1, zapato='#FFFFFF'),
     'creative-design': R(c='e', piel='a', pelo='cobre', corte='mono', gafas='#C2472D', traje='camisa', manga='media', ropa='#FFFFFF', delantal='#24415C', pantalon='#5C7185', acento=C, usa='tableta', dib='imagen', pose='sujeta', lapiz='#FFFFFF', deportivo=1, zapato='#FFFFFF'),
     'creative-copy': R(c='r', piel='d', pelo='negro', corte='rizado', gafas='#3E2A20', traje='cardigan', ropa='#B9794A', dentro='#FFFFFF', pantalon='#22374D', acento=C, color=C, usa='libreta', pose='sujeta', lapiz='#FFC857'),

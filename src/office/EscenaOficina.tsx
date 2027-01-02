@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DEPARTAMENTOS } from '../domain/departamentos';
-import { equiposDe } from '../domain/equipos';
 import { ESTADO_FICHA } from '../domain/estados';
 import { ROLES, rolesDe } from '../domain/roles';
 import type { Ficha, Slug, Tarea } from '../domain/types';
@@ -114,14 +113,13 @@ export function EscenaOficina({ tareas, fichas, animar }: {
         {DEPARTAMENTOS.filter((d) => d.slug !== 'lobby').map((d) => {
           const { situacion, abiertas, tarea, texto } = actividad[d.slug];
           const Icono = ICONOS[d.slug];
-          const equipos = equiposDe(d.slug).length;
           const roles = rolesDe(d.slug);
           return (
             <li key={d.slug}>
               <button className={situacion} style={{ ['--c' as any]: d.color }}
                       onClick={() => ir(`/departments/${d.slug}`)}>
                 <span className="ico" aria-hidden="true"><Icono size={18} /></span>
-                <span className="t"><b>{d.nombre}</b><small>{equipos === 1 ? '1 equipo' : `${equipos} equipos`} · {roles.length} especialidades</small></span>
+                <span className="t"><b>{d.nombre}</b><small>{roles.length} especialidades</small></span>
                 {abiertas > 0 && <span className="c"><span className="sr">, abiertas: </span>{abiertas}</span>}
                 <span className="caras">{roles.map((r) => <Retrato key={r.id} id={r.id} color={d.color} tam={32} />)}</span>
                 <span className="s"><b>{texto}</b>{tarea && <span>{tarea.titulo}</span>}</span>
