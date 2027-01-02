@@ -1,15 +1,19 @@
 import { useSearchParams } from 'react-router-dom';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Copy, Download, ExternalLink, ImagePlus, Pause, Play, Plus, RefreshCw } from 'lucide-react';
 import { encargoParaPegar } from '../../orquestador/encargo';
 import type { EstadoResultado } from '../../orquestador/contrato';
 import { DEPTOS_SIN_LOBBY, porSlug } from '../domain/departamentos';
 import { AGENTES } from '../manual/agentes';
-import { Bandeja, elegirConector, idDePagina, type Sincronizado } from '../manual/bandeja';
+import { useBandeja, type EstadoBandeja } from '../data/bandeja';
+import { idDePagina } from '../manual/bandeja';
+import { canales, type Propuesta } from '../manual/propuestas';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
 import { abrirOficina } from '../manual/sesion';
 import {
-  VERBO, codigo, correcciones, enlacesPublicados, esperaCambios, esperaPublicar, leerEnlaces, porAprobar, situacion, suceso, turnoDe,
+  VERBO, codigo, constancia, conVersionNueva, correcciones, decidePersona, entregablesDe, esBloqueo, esperaEntrega, faltaEvidencia,
+  leerEnlaces, porAprobar, porDecidir, recibidas, respuestaPorAceptar, revisadoPor, revisionesCaducadas, sePublica, situacion, suceso, textoEncargo,
+  turnoDe, notaVersion, versionActual, type Entregable,
 } from '../manual/trabajos';
 import { descargar } from '../manual/descargar';
 import { direccion, elegirArchivos, traer } from '../manual/imagenes';
@@ -121,64 +125,6 @@ function Alta({ hacer }: { hacer: Hacer }) {
   );
 }
 
-/** La bandeja compartida de Notion, si la oficina la tiene y puede usarla. */
-interface EstadoBandeja {
-  /** Falso donde no hay conector, por ejemplo fuera de Claude. */
-  disponible: boolean;
-  pagina: string | null;
-  ocupada: boolean;
-  fallo: string | null;
-  ultima: Sincronizado | null;
-  sincronizar: () => void;
-  elegir: (pagina: string | null) => Promise<void>;
-}
-const BandejaCtx = createContext<EstadoBandeja | null>(null);
-
-/* Tras abrir y tras cada cambio guardado, la bandeja se pone al día. Va aparte
-   del cambio: si Notion falla, lo hecho en la oficina sigue en pie. */
-function useBandeja(oficina: Oficina, trabajos: TrabajoManual[]): EstadoBandeja {
-  const [bandeja, setBandeja] = useState<Bandeja | null>(null);
-  const [disponible, setDisponible] = useState(false);
-  const [ocupada, setOcupada] = useState(false);
-  const [fallo, setFallo] = useState<string | null>(null);
-  const [ultima, setUltima] = useState<Sincronizado | null>(null);
-  const cola = useRef<Promise<unknown>>(Promise.resolve());
-
-  const conectar = useCallback(async () => {
-    const conector = await elegirConector();
-    const pagina = conector && await oficina.bandeja();
-    setDisponible(!!conector);
-    setBandeja(conector && pagina ? new Bandeja(conector, pagina) : null);
-  }, [oficina]);
-  useEffect(() => { conectar().catch((e) => setFallo(mensaje(e))); }, [conectar]);
-
-  // De una en una: dos a la vez podrían escribir el mismo encargo dos veces.
-  const sincronizar = useCallback(() => {
-    if (!bandeja) return;
-    cola.current = cola.current.then(async () => {
-      setOcupada(true);
-      try {
-        setUltima(await bandeja.sincronizar(trabajos));
-        setFallo(null);
-      } catch (e) {
-        setFallo(mensaje(e));
-      }
-      setOcupada(false);
-    });
-  }, [bandeja, trabajos]);
-  useEffect(sincronizar, [sincronizar]);
-
-  return {
-    disponible, pagina: bandeja?.pagina ?? null, ocupada, fallo, ultima, sincronizar,
-    elegir: async (pagina) => {
-      setUltima(null);
-      setFallo(null);
-      await oficina.fijarBandeja(pagina);
-      await conectar();
-    },
-  };
-}
-
 function PanelBandeja({ bandeja: b }: { bandeja: EstadoBandeja }) {
   const [enlace, setEnlace] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -224,15 +170,14 @@ function PanelBandeja({ bandeja: b }: { bandeja: EstadoBandeja }) {
 }
 
 function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; oficina: Oficina }) {
-  const bandeja = useBandeja(oficina, estado.trabajos);
+  const bandeja = useBandeja();
   const [parametros] = useSearchParams();
-  const abiertos = estado.trabajos.filter((t) => ['propuesto', 'activo'].includes(t.estado)
-    || esperaCambios(t, estado.trabajos) || esperaPublicar(t));
+  const abiertos = estado.trabajos.filter((t) => t.estado === 'activo' || decidePersona(t, estado.trabajos));
   const cerrados = estado.trabajos.filter((t) => !abiertos.includes(t));
   const [nuevo, setNuevo] = useState(estado.trabajos.length === 0 || parametros.has('departamento'));
 
   return (
-    <BandejaCtx.Provider value={bandeja}>
+    <>
       <section className="tarjeta franja" aria-label="Estado de la oficina">
         <dl>
           <div><dt>Oficina</dt><dd>{estado.organizacion}</dd></div>
@@ -247,9 +192,12 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
         </div>
       </section>
 
-      {nuevo && <Nuevo hacer={hacer} sugerido={parametros.get('departamento')} cerrar={() => setNuevo(false)} />}
+      {nuevo && <Nuevo hacer={hacer} persona={estado.persona} sugerido={parametros.get('departamento')} cerrar={() => setNuevo(false)} />}
 
       <PanelBandeja bandeja={bandeja} />
+
+      {bandeja.ultima?.propuestas.filter((p) => !estado.trabajos.some((t) => t.clave === p.trabajo.clave))
+        .map((p) => <FichaPropuesta key={p.codigo} propuesta={p} hacer={hacer} />)}
 
       {abiertos.map((t) => <Ficha key={t.id} trabajo={t} hacer={hacer} intento={correcciones(t, estado.trabajos).length + 1} />)}
       {abiertos.length === 0 && !nuevo && <p className="aviso">No hay trabajos abiertos. Crea uno para empezar.</p>}
@@ -280,14 +228,38 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
           <Restaurar hacer={hacer} reemplaza />
         </div>
       </section>
-    </BandejaCtx.Provider>
+    </>
   );
 }
 
-function Nuevo({ hacer, cerrar, sugerido }: { hacer: Hacer; cerrar: () => void; sugerido: string | null }) {
+/** Un encargo que alguien propuso en Notion. Hasta que se registra no existe. */
+function FichaPropuesta({ propuesta: p, hacer }: { propuesta: Propuesta; hacer: Hacer }) {
+  const { trabajo: t } = p;
+  return (
+    <article className="tarjeta ficha" aria-label={`Propuesta ${p.codigo}`}>
+      <header><h2>{t.titulo || p.codigo}</h2><span className="estado-trabajo propuesto">Propuesta de Notion</span></header>
+      <div className="pila-corta">
+        <p className="ayuda">{p.codigo} · {porSlug(t.departamento)?.rotulo ?? 'sin departamento'} · lo hace {t.redacta}, {t.revisa ? `lo revisa ${t.revisa} y ` : ''}lo apruebas tú</p>
+        <pre className="texto corto" tabIndex={0} aria-label="Encargo propuesto">{textoEncargo({ ...t, publicar_en: t.publicarEn })}</pre>
+        {p.problemas.length > 0
+          ? <p className="aviso amarillo">No se puede registrar todavía. Hay que corregirla en Notion: {p.problemas.join('; ')}.</p>
+          : (
+            <div className="acciones">
+              <button className="boton p" onClick={() => hacer((o) => o.registrar(p, 'autorizar'))}>Registrar y autorizar</button>
+              <button className="boton suave" onClick={() => hacer((o) => o.registrar(p, 'descartar'))}>Descartar</button>
+            </div>
+          )}
+      </div>
+    </article>
+  );
+}
+
+function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () => void; sugerido: string | null; persona: string }) {
   const [clave] = useState(() => crypto.randomUUID());
   const [titulo, setTitulo] = useBorrador('titulo');
   const [instrucciones, setInstrucciones] = useBorrador('instrucciones');
+  const [entregables, setEntregables] = useBorrador('entregables');
+  const [publicarEn, setPublicarEn] = useBorrador('publicar-en');
   const [departamento, setDepartamento] = useState<string>(
     (DEPTOS_SIN_LOBBY.find((d) => d.slug === sugerido) ?? DEPTOS_SIN_LOBBY[0]).slug);
   const [redacta, setRedacta] = useState(AGENTES[0].nombre);
@@ -300,12 +272,15 @@ function Nuevo({ hacer, cerrar, sugerido }: { hacer: Hacer; cerrar: () => void; 
     e.preventDefault();
     const autorizar = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') !== 'guardar';
     const trabajo: NuevoTrabajo = {
-      clave, titulo: titulo.trim(), instrucciones: instrucciones.trim(), departamento, redacta,
+      clave, titulo: titulo.trim(), instrucciones: instrucciones.trim(),
+      entregables: entregables.trim(), publicarEn: canales(publicarEn), departamento, redacta,
       revisa: conRevision ? revisa : null,
     };
     if (await hacer((o) => o.proponer(trabajo, autorizar))) {
       setTitulo('');
       setInstrucciones('');
+      setEntregables('');
+      setPublicarEn('');
       cerrar();
     }
   };
@@ -316,15 +291,23 @@ function Nuevo({ hacer, cerrar, sugerido }: { hacer: Hacer; cerrar: () => void; 
       <Campo id="titulo" etiqueta="Título">
         <input id="titulo" required pattern=".*\S.*" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
       </Campo>
-      <Campo id="instrucciones" etiqueta="Qué hay que hacer">
+      <Campo id="instrucciones" etiqueta="Objetivo y qué hay que hacer">
         <textarea id="instrucciones" required rows={6} value={instrucciones}
                   onChange={(e) => setInstrucciones(e.target.value)}
                   placeholder="Describe el resultado que quieres, para quién es y los datos que hay que usar." />
+      </Campo>
+      <Campo id="entregables" etiqueta="Entregables">
+        <textarea id="entregables" required rows={2} value={entregables} onChange={(e) => setEntregables(e.target.value)}
+                  placeholder="Uno por línea. Cada uno necesitará su evidencia." />
+      </Campo>
+      <Campo id="publicar-en" etiqueta="Dónde se publicará (si se publica)">
+        <input id="publicar-en" value={publicarEn} onChange={(e) => setPublicarEn(e.target.value)} placeholder="LinkedIn, Instagram" />
       </Campo>
       <div className="en-fila">
         <Campo id="redacta" etiqueta="Lo hace">
           <select id="redacta" value={redacta} onChange={(e) => setRedacta(e.target.value)}>
             {AGENTES.map((a) => <option key={a.nombre}>{a.nombre}</option>)}
+            <option value={persona}>{persona} (una persona)</option>
           </select>
         </Campo>
         <Campo id="revisa" etiqueta="Lo revisa">
@@ -365,11 +348,14 @@ function Ficha({ trabajo, hacer, intento }: { trabajo: TrabajoManual; hacer: Hac
 }
 
 const Etiqueta = ({ trabajo: t }: { trabajo: TrabajoManual }) =>
-  <span className={`estado-trabajo ${esperaPublicar(t) ? 'por-publicar' : t.estado}`}>{situacion(t)}</span>;
+  <span className={`estado-trabajo ${esBloqueo(respuestaPorAceptar(t)) ? 'bloqueado' : decidePersona(t, []) ? 'por-publicar' : t.estado}`}>{situacion(t)}</span>;
 
 /** `intento`: qué corrección sería la siguiente; sin él, no se puede pedir. */
 function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer: Hacer; intento?: number }) {
   const turno = turnoDe(t);
+  const llegada = respuestaPorAceptar(t);
+  const conNueva = conVersionNueva(t);
+  const caducadas = turno ? revisionesCaducadas(t, turno) : [];
   const [aviso, setAviso] = useState<string | null>(null);
 
   return (
@@ -391,7 +377,7 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
 
       {t.estado === 'propuesto' && (
         <>
-          <pre className="texto">{t.pasos[0].entrada.instrucciones}</pre>
+          <pre className="texto">{textoEncargo(t.pasos[0].entrada as { instrucciones: string })}</pre>
           <div className="acciones">
             <button className="boton p" onClick={() => hacer((o) => o.autorizar(t.id))}>Autorizar</button>
             <Cancelar trabajo={t} hacer={hacer} />
@@ -399,7 +385,16 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
         </>
       )}
 
-      {turno && turno.estado !== 'running' && (
+      {turno && esBloqueo(llegada) && <Bloqueo key={llegada} trabajo={t} paso={turno} motivo={llegada} hacer={hacer} />}
+
+      {turno && !llegada && caducadas.length > 0 && (
+        <p className="aviso amarillo">{caducadas.at(-1)!.sobre
+          ? `La revisión que había es de la versión ${caducadas.at(-1)!.sobre} y ahora vale la ${versionActual(t, revisadoPor(t, turno)!)}.`
+          : 'La revisión que llegó no dice qué versión revisó, así que no cuenta.'}
+          Queda en el historial, pero {turno.agente} tiene que volver a revisar.</p>
+      )}
+
+      {turno && !llegada && turno.estado !== 'running' && (
         <div className="acciones">
           <button className="boton p" onClick={() => hacer(async (o) => setAviso(await o.empezar(turno.tarea)))}>
             Empezar: {turno.agente} {VERBO[turno.accion] ?? turno.accion}
@@ -407,16 +402,18 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
           <Cancelar trabajo={t} hacer={hacer} />
         </div>
       )}
-      {turno?.estado === 'running' && <Turno key={turno.tarea} trabajo={t} paso={turno} hacer={hacer} />}
+      {turno && !esBloqueo(llegada) && (llegada || turno.estado === 'running') && <Turno key={turno.tarea} trabajo={t} paso={turno} hacer={hacer} />}
+
+      {conNueva && <VersionNueva trabajo={t} paso={conNueva} hacer={hacer} />}
 
       {intento && t.estado === 'en_revision' && <Correccion trabajo={t} hacer={hacer} intento={intento} />}
 
-      {t.estado === 'completado' && <Publicacion trabajo={t} hacer={hacer} />}
+      {t.estado === 'completado' && <Entrega trabajo={t} hacer={hacer} />}
 
       {t.pasos.filter((p) => p.salida).map((p) => (
         <details key={p.tarea} className="salida"
                  open={t.estado === 'completado' ? p.accion !== 'revisar' : p.estado === 'review'}>
-          <summary>{p.accion === 'revisar' ? 'Revisión' : 'Resultado'} de {p.agente}</summary>
+          <summary>{p.accion === 'revisar' ? 'Revisión' : 'Resultado'} de {p.agente}{p.version! > 1 && `, versión ${p.version}`}</summary>
           <pre className="texto">{p.salida!.texto}</pre>
           <Copiar texto={p.salida!.texto} etiqueta="Copiar texto" />
         </details>
@@ -428,7 +425,11 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
           {t.historial.map((s, i) => (
             <li key={i}><time dateTime={s.cuando}>{fecha(s.cuando)}</time> {suceso(s)}
               {s.accion === 'iniciar' && `: ${s.detalle.agente} ${VERBO[s.detalle.accion] ?? s.detalle.accion}`}
+              {s.accion === 'recibir' && <>: {s.detalle.agente}. <details className="version"><summary>Ver texto</summary><pre className="texto corto" tabIndex={0}>{s.detalle.texto}</pre></details></>}
+              {s.detalle.sobre && s.accion !== 'recibir' && ` sobre la versión ${s.detalle.sobre}`}
               {s.detalle.motivo && `. ${s.detalle.motivo}`}
+              {s.detalle.respuesta && ` Respuesta: ${s.detalle.respuesta}`}
+              {s.detalle.evidencia && `: ${s.detalle.evidencia}`}
               {s.detalle.enlaces?.length > 0 && `: ${s.detalle.enlaces.join(', ')}`}</li>
           ))}
         </ul>
@@ -437,44 +438,120 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
   );
 }
 
-/* Aprobar el texto no es publicarlo. Aquí se reúne lo que hace falta, y solo
-   el enlace de la publicación cierra el encargo como publicado. */
-function Publicacion({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
-  const [texto, setTexto] = useBorrador(`enlaces:${t.id}`);
-  const [error, setError] = useState<string | null>(null);
-  const enlaces = enlacesPublicados(t);
-  const confirmar = async (e: FormEvent) => {
-    e.preventDefault();
-    const leidos = leerEnlaces(texto);
-    setError(leidos ? null : 'Pega el enlace completo de cada publicación, empezando por https://.');
-    if (leidos && await hacer((o) => o.cerrar(t.id, 'publicar', leidos))) setTexto('');
-  };
+/* Aprobar el resultado no es entregarlo. Aquí se reúne lo que hace falta, y
+   cada entregable se cierra por separado, con su propia evidencia. */
+function Entrega({ trabajo: t, hacer }: { trabajo: TrabajoManual; hacer: Hacer }) {
+  const lista = entregablesDe(t);
   return (
-    <section className="turno" aria-label="Publicación">
+    <section className="turno" aria-label="Entrega">
       <Imagenes trabajo={t} hacer={hacer} />
-      {esperaPublicar(t) ? (
-        <form className="formulario sin-margen" onSubmit={confirmar} noValidate>
-          <h3 className="sin-margen">Publicación</h3>
-          <p className="ayuda">La oficina no publica nada. Cuando lo hayas publicado, pega aquí los enlaces: sin ellos, el encargo sigue abierto.</p>
-          <Campo id={`e-${t.id}`} etiqueta="Enlaces de lo publicado, uno por línea">
-            <textarea id={`e-${t.id}`} rows={3} inputMode="url" placeholder="https://" value={texto} onChange={(e) => setTexto(e.target.value)} />
-          </Campo>
-          {error && <p className="aviso-fallo" role="alert">{error}</p>}
-          <div className="acciones">
-            <button className="boton p" disabled={!texto.trim()}>Confirmar que está publicado</button>
-            <button className="boton suave" type="button" onClick={() => hacer((o) => o.cerrar(t.id, 'no_publicar'))}>No hay nada que publicar</button>
-          </div>
-        </form>
-      ) : (
+      <h3 className="sin-margen">Entregables</h3>
+      {esperaEntrega(t) && (
+        <p className="ayuda">Aprobado no es entregado. {sePublica(t) && 'La oficina no publica nada: cuando lo hayas hecho tú, pega el enlace. '}
+          El encargo sigue abierto hasta que cada entregable tenga su evidencia.</p>
+      )}
+      <ul className="entregables">
+        {lista.map((e) => <FilaEntregable key={e.clave} trabajo={t} entregable={e} hacer={hacer} />)}
+      </ul>
+      {lista.some((e) => constancia(t, e)) && (
         <div className="acciones">
-          {enlaces.map((enlace, i) => (
-            <a key={enlace} className="boton" href={enlace} target="_blank" rel="noreferrer">
-              Ver publicación{enlaces.length > 1 && ` ${i + 1}`} <ExternalLink size={14} aria-hidden="true" />
-            </a>
-          ))}
-          <button className="boton suave" type="button" onClick={() => hacer((o) => o.cerrar(t.id, 'reabrir'))}>Todavía no está publicado</button>
+          <button className="boton suave" type="button" onClick={() => hacer((o) => o.reabrir(t.id))}>Corregir la evidencia</button>
         </div>
       )}
+    </section>
+  );
+}
+
+function FilaEntregable({ trabajo: t, entregable: e, hacer }: { trabajo: TrabajoManual; entregable: Entregable; hacer: Hacer }) {
+  const [texto, setTexto] = useBorrador(`evidencia:${t.id}:${e.clave}`);
+  const [descarta, setDescarta] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hecho = constancia(t, e);
+  const publica = e.canal !== undefined;
+  const id = `e-${t.id}-${e.clave.replace(/\W/g, '-')}`;
+
+  if (hecho) {
+    const enlaces = publica && hecho.evidencia ? leerEnlaces(hecho.evidencia) ?? [] : [];
+    return (
+      <li className="hecho">
+        <b>{hecho.evidencia && <Check size={14} aria-hidden="true" />} {e.texto}</b>
+        {hecho.motivo && <p className="ayuda">No se hará. {hecho.motivo}</p>}
+        {hecho.evidencia && !publica && <p className="texto">{hecho.evidencia}</p>}
+        {enlaces.length > 0 && (
+          <div className="acciones">
+            {enlaces.map((enlace, i) => (
+              <a key={enlace} className="boton" href={enlace} target="_blank" rel="noreferrer">
+                Ver publicación{enlaces.length > 1 && ` ${i + 1}`} <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        )}
+      </li>
+    );
+  }
+
+  const confirmar = async (ev: FormEvent) => {
+    ev.preventDefault();
+    const falta = descarta ? null : faltaEvidencia(e, texto);
+    setError(falta);
+    if (falta) return;
+    if (await hacer((o) => (descarta ? o.descartarEntregable(t.id, e.clave, texto) : o.anotarEvidencia(t.id, e.clave, texto)))) setTexto('');
+  };
+  const pregunta = descarta ? 'Por qué no se hará'
+    : !publica ? 'Dónde quedó, a quién le llegó o qué resultado tuvo'
+      : e.piezas > 1 ? `Los ${e.piezas} enlaces, uno por línea` : 'Enlace de la publicación';
+  return (
+    <li>
+      <form className="formulario sin-margen" onSubmit={confirmar} noValidate aria-label={e.texto}>
+        <b>{e.texto}</b>
+        <Campo id={id} etiqueta={pregunta}>
+          <textarea id={id} rows={publica && !descarta ? e.piezas : 2} placeholder={publica && !descarta ? 'https://' : undefined}
+                    value={texto} onChange={(ev) => setTexto(ev.target.value)} />
+        </Campo>
+        {error && <p className="aviso-fallo" role="alert">{error}</p>}
+        <div className="acciones">
+          <button className="boton p" disabled={!texto.trim()}>{descarta ? 'Descartar este entregable' : 'Anotar la evidencia'}</button>
+          <button className="boton suave" type="button" onClick={() => { setDescarta(!descarta); setError(null); }}>
+            {descarta ? 'Sí se hará' : 'No se hará'}
+          </button>
+        </div>
+      </form>
+    </li>
+  );
+}
+
+/** El agente dijo en Notion que no puede seguir. */
+function Bloqueo({ trabajo, paso, motivo, hacer }: { trabajo: TrabajoManual; paso: Paso; motivo: string; hacer: Hacer }) {
+  const [respuesta, setRespuesta] = useBorrador(`bloqueo:${paso.tarea}`);
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await hacer((o) => o.desbloquear(trabajo, paso, respuesta.trim()))) setRespuesta('');
+  };
+  return (
+    <form className="turno formulario sin-margen" onSubmit={enviar}>
+      <h3 className="sin-margen">{paso.agente} no puede seguir</h3>
+      <pre className="texto">{motivo}</pre>
+      <Campo id={`b-${paso.tarea}`} etiqueta="Tu respuesta">
+        <textarea id={`b-${paso.tarea}`} required rows={3} value={respuesta} onChange={(e) => setRespuesta(e.target.value)} />
+      </Campo>
+      <div className="acciones">
+        <button className="boton p" disabled={!respuesta.trim()}>Responder para que siga</button>
+        <Cancelar trabajo={trabajo} hacer={hacer} />
+      </div>
+    </form>
+  );
+}
+
+/** Alguien cambió en Notion un resultado que ya estaba aceptado. */
+function VersionNueva({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; hacer: Hacer }) {
+  return (
+    <section className="turno" aria-label="Versión nueva">
+      <h3 className="sin-margen">{paso.agente} dejó en Notion otra versión después de que aceptaras la suya</h3>
+      <pre className="texto corto" tabIndex={0} aria-label="Versión nueva">{porDecidir(trabajo, paso)}</pre>
+      <div className="acciones">
+        <button className="boton p" onClick={() => hacer((o) => o.resolverVersion(trabajo, paso, 'adoptar'))}>Usar la versión nueva</button>
+        <button className="boton" onClick={() => hacer((o) => o.resolverVersion(trabajo, paso, 'conservar'))}>Conservar la aceptada</button>
+      </div>
     </section>
   );
 }
@@ -551,34 +628,41 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
   const [respuesta, setRespuesta] = useBorrador(paso.tarea);
   const [fallo, setFallo] = useState(false);
   const [motivo, setMotivo] = useState('');
-  const bandeja = useContext(BandejaCtx);
-  const enNotion = !!bandeja?.ultima;
+  const bandeja = useBandeja();
+  const enNotion = !!bandeja.ultima;
   const encargo = enNotion
     ? `Atiende el encargo ${codigo(trabajo)} de la bandeja de la oficina, en https://www.notion.so/${bandeja.pagina}. Escribe el resultado allí, en su hueco PENDIENTE. No envíes ni publiques nada.`
-    : encargoParaPegar(paso);
-  const traida = bandeja?.ultima?.respuestas[paso.tarea];
+    : [encargoParaPegar(paso), ...(paso.accion === 'revisar' ? [notaVersion(versionActual(trabajo, revisadoPor(trabajo, paso)!) ?? 1)] : [])].join('\n\n');
+  const traida = porDecidir(trabajo, paso);
   const vacia = !respuesta.trim();
-  // Lo que ya se esté escribiendo aquí no se pisa.
-  useEffect(() => { if (traida && vacia) setRespuesta(traida); }, [traida]);
+  // Lo que se esté escribiendo aquí no se pisa; una respuesta anterior de Notion, sí.
+  const superada = !vacia && traida !== respuesta.trim() && recibidas(trabajo, paso).includes(respuesta.trim());
+  useEffect(() => { if (superada || (traida && vacia)) setRespuesta(traida ?? ''); }, [traida, superada]);
   const url = AGENTES.find((a) => a.nombre === paso.agente)?.url;
   const revisa = paso.accion === 'revisar';
 
   const entregar = async (estado: EstadoResultado, porque: string | null) => {
-    if (await hacer((o) => o.entregar(paso.tarea, estado, respuesta.trim(), porque))) setRespuesta('');
+    const bien = await hacer(async (o) => {
+      // Si ya respondió en Notion, no hace falta haber pulsado «Empezar».
+      const impedimento = paso.estado === 'running' ? null : await o.empezar(paso.tarea);
+      if (impedimento) throw new Error(impedimento);
+      await o.entregar(paso.tarea, estado, respuesta.trim(), porque);
+    });
+    if (bien) setRespuesta('');
   };
 
   return (
     <div className="turno">
       <section>
-        <h3>1. {traida ? `${paso.agente} ya respondió en Notion` : enNotion ? `El encargo está en Notion: avisa a ${paso.agente}` : `Lleva el encargo a ${paso.agente}`}</h3>
-        {!traida && <pre className="texto corto" tabIndex={0} aria-label="Encargo">{encargo}</pre>}
-        <div className="acciones">
+        <h3>1. {!url ? `Lo hace ${paso.agente}` : traida ? `${paso.agente} ya respondió en Notion` : enNotion ? `El encargo está en Notion: avisa a ${paso.agente}` : `Lleva el encargo a ${paso.agente}`}</h3>
+        {!traida && <pre className="texto corto" tabIndex={0} aria-label="Encargo">{url ? encargo : textoEncargo(paso.entrada as { instrucciones: string })}</pre>}
+        {url && <div className="acciones">
           <Copiar texto={encargo} etiqueta={enNotion ? 'Copiar aviso' : 'Copiar encargo'} principal={!traida} />
-          {url && <a className="boton" href={url} target="_blank" rel="noreferrer">Abrir {paso.agente} <ExternalLink size={14} aria-hidden="true" /></a>}
-        </div>
+          <a className="boton" href={url} target="_blank" rel="noreferrer">Abrir {paso.agente} <ExternalLink size={14} aria-hidden="true" /></a>
+        </div>}
       </section>
       <section>
-        <h3><label htmlFor={`r-${paso.tarea}`}>2. {enNotion ? 'Su respuesta' : 'Pega aquí su respuesta'}</label></h3>
+        <h3><label htmlFor={`r-${paso.tarea}`}>2. {!url ? 'Resultado' : enNotion ? 'Su respuesta' : 'Pega aquí su respuesta'}</label></h3>
         {enNotion && <p className="ayuda">{traida
           ? (traida === respuesta.trim() ? `Es la que dejó ${paso.agente} en Notion. Léela antes de decidir.` : <>En Notion hay otra respuesta. <button className="boton suave" type="button" onClick={() => setRespuesta(traida)}>Usar la de Notion</button></>)
           : 'Todavía no hay respuesta en Notion. También puedes pegarla aquí.'}</p>}
@@ -624,6 +708,7 @@ function Correccion({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; ha
         clave: `correccion:${t.id}:${intento}`,
         titulo: `${t.nombre.replace(/ \(vuelta \d+\)$/, '')} (vuelta ${vuelta})`,
         instrucciones: redaccion.entrada.instrucciones,
+        entregables: redaccion.entrada.entregables,
         departamento: t.departamento,
         redacta: redaccion.agente,
         revisa: revision?.agente ?? null,

@@ -19,7 +19,7 @@ export interface Actividad {
 const PRIORIDAD: [Situacion, Tarea['estado'], (t: Tarea) => string][] = [
   ['alerta', 'blocked', () => 'Bloqueado'],
   ['espera', 'review', () => 'Espera tu decisión'],
-  ['espera', 'approved', () => 'Falta publicarlo'],
+  ['espera', 'approved', () => 'Falta entregarlo'],
   ['curso', 'running', (t) => `En manos de ${t.responsable}`],
   ['cola', 'queued', () => 'En cola'],
 ];

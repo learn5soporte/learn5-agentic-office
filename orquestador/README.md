@@ -52,14 +52,38 @@ confirmar que se publicó.
   donde ChatGPT y Claude los leen y dejan su resultado. Cada uno tiene un código
   estable (`ENC-…`), responsable, estado y resultado. Tras escribir, vuelve a leer
   la página y solo entonces da el encargo por guardado; repetirlo no duplica.
-  Manda la oficina: si alguien cambia el estado en Notion, se corrige.
-- Aprobar un resultado no lo publica. El trabajo sigue abierto y pasa por «Texto
-  aprobado, sin publicar», «Imágenes por aprobar» y «Listo para publicar». Solo
-  se cierra como «Publicado» con el enlace de la publicación, que también va a la
-  bandeja, o si la persona dice que no había nada que publicar. Son sucesos en la
-  bitácora (`aprobar_imagenes`, `publicar`, `no_publicar`, `reabrir`); un
-  `publicar` sin enlace no cierra nada. La oficina guarda el enlace, pero no lo
-  abre para comprobarlo, y no publica nada.
+  Manda la oficina: si alguien cambia el estado en Notion, se corrige. Se pone al
+  día al abrir cualquier pantalla, tras cada cambio y al volver a la pestaña; con
+  la oficina cerrada no se mueve nada.
+- Lo que llega de Notion se anota en la bitácora (`recibir`) antes de que la
+  persona decida, y el estado pasa a «Respuesta por aceptar». Si un agente cambia
+  un resultado ya aceptado, la oficina no lo pisa: enseña la versión nueva y la
+  persona elige (`adoptar` o `conservar`). Si empieza su respuesta con
+  `BLOQUEADO`, el encargo se marca así y la respuesta de la persona vuelve a su
+  hueco (`desbloquear`).
+- `src/manual/propuestas.ts` lee los encargos que nacen fuera de la oficina: un
+  bloque `Propuesta CÓDIGO:` en la bandeja con título, departamento, responsable,
+  revisor y entregables. No existe como encargo hasta que la persona lo registra;
+  el código evita registrarlo dos veces, y descartarlo también queda escrito.
+- El responsable puede ser un agente o la persona que lleva la oficina.
+- Cada texto distinto de un paso es una versión, y una revisión vale solo para la
+  versión que declara («Versión revisada: 2»). Toda revisión nueva tiene que
+  decirla, también la que se pega a mano; lo comprueba `entregar`, no la pantalla.
+  Las guardadas antes de exigirlo valen para la que había al recibirlas. Si después se adopta otra versión, la revisión queda en
+  el historial, el encargo se reabre y vuelve a ser el turno de quien revisa
+  (`revisar_version`, `aceptar_revision`, `rechazar_revision`). La base no
+  rehace el paso ya cerrado: el estado vigente se calcula con los sucesos en
+  `conVersiones` (`src/manual/trabajos.ts`).
+- Un responsable, revisor o departamento que no se reconoce en una propuesta se
+  señala y no deja registrarla. «ninguno» es la forma de no pedir revisor. Lo
+  rechazan `proponer` y `registrar` (`problemasTrabajo`), pase lo que pase en la pantalla.
+- Aprobar un resultado no lo entrega. Cada entregable, y cada canal donde se
+  publica, se cierra con su propia evidencia (`evidencia`) o diciendo por qué no
+  se hará (`descartar_entregable`). Con una parte, el encargo dice «Entrega
+  parcial» y sigue abierto. En un canal, la evidencia es un enlace de ese sitio
+  por cada publicación. Dos enlaces al mismo post cuentan como uno, aunque
+  cambien el dominio, la barra final o los parámetros. Solo se comprueba la forma
+  del enlace, no que la publicación exista, y la oficina no publica ni envía nada.
 - Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
   el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
   nombre, uso?, turno?, pie?}]}`. `uso` las agrupa por red; con `turno`, varias piezas

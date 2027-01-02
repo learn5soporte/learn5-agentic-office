@@ -4,7 +4,11 @@
    bandeja se puede reconstruir entera a partir de ella. */
 import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
-import { VERBO, codigo, enlacesPublicados, esperaCambios, esperaPublicar, situacion, turnoDe } from './trabajos';
+import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
+import {
+  VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
+  textoEncargo, turnoDe, versionActual, notaVersion,
+} from './trabajos';
 
 /** La parte del conector que se usa. La sirve `claude.use('mcp')`. */
 export interface Conector {
@@ -16,11 +20,41 @@ export const SERVIDOR = 'Notion';
 
 const TITULO = '## Bandeja de encargos de la oficina';
 const GUIA = 'Cómo se usa la bandeja:';
+// Los encargos se insertan justo debajo de la guía, así que va la última.
 const INTRODUCCION = `${TITULO}
 
-${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable de uno, sustituye su línea PENDIENTE por tu resultado, dentro del mismo bloque de código. No cambies el código ENC ni la línea de estado: los actualiza la oficina cuando la persona acepta el resultado. Un encargo escrito aquí no autoriza a publicar, enviar ni gastar nada.`;
+Cómo se propone un encargo nuevo: si el trabajo no tiene código ENC, busca antes que no esté ya aquí. Después añade al final de esta sección una línea que diga Propuesta, un código corto y estable, y dos puntos. Debajo, un bloque de código con una línea para cada campo (Título, Departamento, Responsable, Revisor, Entregables y, si se publica, Publicar en; cada uno seguido de dos puntos). Escribe los nombres exactos, y «ninguno» si no hace falta revisor. Si hay varios entregables, uno por línea con guion. A continuación, el objetivo y lo que hay que hacer. No empieces hasta que la persona lo registre y aparezca con su código ENC.
+
+${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable de uno, sustituye su línea PENDIENTE por tu resultado, dentro del mismo bloque de código; si no puedes seguir, escribe ahí BLOQUEADO y qué necesitas. No cambies el código ENC ni la línea de estado: los actualiza la oficina. Un encargo escrito aquí no autoriza a publicar, enviar ni gastar nada: el presupuesto adicional es de 0 USD.`;
 
 const pendiente = (t: Trabajo, orden: number) => `PENDIENTE ${codigo(t)}/${orden}`;
+/* Lo que la oficina añade en un hueco para quien tiene que responder. */
+/* La que se escribía antes: puede seguir en la página. */
+const notaAntigua = (n: number) => `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade una línea que diga «Versión revisada:» y su número.`;
+const notaCaducada = (texto: string, n: number) => (n
+  ? `Revisión anterior, de la versión ${n}. Ya no vale para la actual:\n${texto}`
+  : `Revisión anterior, que no dice qué versión revisó. No vale hasta que lo diga:\n${texto}`);
+const notasBloqueo = (t: Trabajo, p: Paso) =>
+  respondidos(t, p).map((b) => `Bloqueo anterior: ${b.motivo}\nRespuesta de la persona: ${b.respuesta}`);
+const notas = (t: Trabajo, p: Paso): string[] => [
+  ...(p.accion === 'revisar' ? [notaVersion(versionActual(t, revisadoPor(t, p)!) ?? 1)] : []),
+  ...revisionesCaducadas(t, p).map((r) => notaCaducada(r.texto, r.sobre)),
+  ...notasBloqueo(t, p),
+];
+/** Quien cambia solo la línea PENDIENTE deja debajo las notas de la oficina,
+    quizá de una versión anterior. No son parte de su respuesta. */
+function sinNotas(t: Trabajo, p: Paso, texto: string): string {
+  if (p.accion !== 'revisar') return notasBloqueo(t, p).reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
+  const versiones = Array.from({ length: Math.max(1, revisadoPor(t, p)!.versiones.length) }, (_, i) => i + 1);
+  return [
+    ...versiones.map(notaVersion), ...versiones.map(notaAntigua),
+    ...recibidas(t, p).flatMap((r) => [0, ...versiones].map((n) => notaCaducada(r, n))),
+    ...notasBloqueo(t, p),
+  ].reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
+}
+/** Lo que la oficina pone en el hueco de un paso. */
+const contenido = (t: Trabajo, p: Paso, orden: number) =>
+  p.salida?.texto ?? [pendiente(t, orden), ...notas(t, p)].join('\n\n');
 const rotulo = (t: Trabajo, p: Paso, orden: number) =>
   `Resultado ${codigo(t)}/${orden} · ${p.agente} ${VERBO[p.accion] ?? p.accion}:`;
 
@@ -33,18 +67,20 @@ function bloque(texto: string): string {
 const enLinea = (texto: string) => texto.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>#|~$^]/g, '\\$&');
 
 function lineaEstado(t: Trabajo, todos: Trabajo[]): string {
-  const decide = esperaCambios(t, todos) || esperaPublicar(t);
+  const decide = decidePersona(t, todos);
   const estado = t.estado === 'en_revision' && !decide ? 'Cerrado' : situacion(t);
-  const responsable = turnoDe(t)?.agente ?? (decide ? 'la persona' : 'nadie');
+  const responsable = decide ? 'la persona' : turnoDe(t)?.agente ?? 'nadie';
   return `${codigo(t)} · Estado: ${estado} · Responsable: ${responsable}`
-    + ` · Departamento: ${porSlug(t.departamento)?.nombre ?? t.departamento}`;
+    + ` · Departamento: ${porSlug(t.departamento)?.nombre ?? t.departamento} · Siguiente: ${siguiente(t, todos)}`
+    + (t.pasos.length > 1 && versionActual(t, t.pasos[0]) ? ` · Versión del resultado: ${versionActual(t, t.pasos[0])}` : '');
 }
 
 function encargo(t: Trabajo): string {
-  const { instrucciones, observaciones } = t.pasos[0].entrada;
+  const { instrucciones, entregables, publicar_en, observaciones } = t.pasos[0].entrada;
   const anterior = /^correccion:([0-9a-f-]{36})/.exec(t.clave)?.[1];
   return [
-    instrucciones,
+    textoEncargo({ instrucciones, entregables, publicar_en }),
+    ...(origen(t) ? [`Origen: propuesta ${origen(t)}`] : []),
     ...(observaciones ? [`Cambios pedidos sobre ${codigo({ id: anterior ?? '' })}:\n${observaciones}`] : []),
   ].join('\n\n');
 }
@@ -58,9 +94,9 @@ export function seccion(t: Trabajo, todos: Trabajo[]): string {
     ...t.pasos.flatMap((p, i) => [
       ...(p.accion === 'revisar' ? ['La revisión comprueba si el resultado anterior cumple el encargo. Di primero si lo apruebas; si no, enumera los cambios.'] : []),
       rotulo(t, p, i + 1),
-      bloque(p.salida?.texto ?? pendiente(t, i + 1)),
+      bloque(contenido(t, p, i + 1)),
     ]),
-    ...(enlacesPublicados(t).length ? [evidencia(t)] : []),
+    ...(evidencias(t).length ? [evidencia(t)] : []),
   ].join('\n\n');
 }
 
@@ -74,15 +110,16 @@ function bloqueDe(pagina: string, rotulo: string): { entero: string; texto: stri
 /** Lo escrito en el hueco de un paso, o nulo si el hueco no está. */
 const hueco = (pagina: string, t: Trabajo, orden: number) => bloqueDe(pagina, `Resultado ${codigo(t)}/${orden} · `);
 
-const evidencia = (t: Trabajo) => `Evidencia ${codigo(t)}, enlaces de la publicación:
-${bloque(enlacesPublicados(t).join('\n') || 'Ninguna vigente.')}`;
+const textoEvidencia = (t: Trabajo) => evidencias(t).join('\n') || 'Ninguna vigente.';
+const evidencia = (t: Trabajo) => `Evidencia ${codigo(t)}, dónde está lo entregado:
+${bloque(textoEvidencia(t))}`;
 
 /** Como `hueco`, pero también si quien respondió quitó el bloque de código. */
 function respuesta(pagina: string, t: Trabajo, orden: number): string | null {
   const suelto = () => new RegExp(`Resultado ${codigo(t)}/${orden} · [^\\n]*\\n`
-    + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|Evidencia ENC-|La revisión comprueba|#{2,3} ENC-|## )|</content>)').exec(pagina)?.[1]
+    + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|Evidencia ENC-|Propuesta [\\w-]+:|La revisión comprueba|#{2,3} ENC-|## )|</content>)').exec(pagina)?.[1]
     .replace(/<br ?\/?>/g, '\n').replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, '$1');
-  const texto = (hueco(pagina, t, orden)?.texto ?? suelto() ?? '').trim();
+  const texto = sinNotas(t, t.pasos[orden - 1], (hueco(pagina, t, orden)?.texto ?? suelto() ?? '').trim());
   return texto && !texto.includes(pendiente(t, orden)) ? texto : null;
 }
 
@@ -90,11 +127,25 @@ export interface Sincronizado {
   cuando: string;
   /** Resultados escritos en Notion que la oficina todavía no tiene, por tarea. */
   respuestas: Record<string, string>;
+  /** Encargos que alguien propuso en Notion y la oficina no ha registrado. */
+  propuestas: Propuesta[];
 }
 
-/** Un encargo sin autorizar no sale de la oficina. */
+function propuestas(pagina: string, todos: Trabajo[], persona: string): Propuesta[] {
+  const vistas = new Map<string, Propuesta>();
+  for (const [, id] of pagina.matchAll(/(?:^|\n)[ \t]*Propuesta ([A-Za-z0-9][\w-]{1,60})\b[^\n]*\n+`{3}/g)) {
+    const clave = clavePropuesta(id);
+    const texto = bloqueDe(pagina, `Propuesta ${literal(id)}\\b`)?.texto;
+    if (texto && !vistas.has(clave) && !todos.some((t) => t.clave === clave)) vistas.set(clave, leerPropuesta(id, texto, persona));
+  }
+  return [...vistas.values()];
+}
+
+/** Un encargo sin autorizar no sale de la oficina, salvo para decir que una
+    propuesta se descartó. */
 const publicables = (todos: Trabajo[]) =>
-  todos.filter((t) => t.historial.some((s) => s.accion === 'autorizar'));
+  todos.filter((t) => t.historial.some((s) => s.accion === 'autorizar')
+    || (origen(t) !== null && t.estado === 'cancelado'));
 
 /** Los cambios que faltan para que la página diga lo mismo que la oficina. */
 export function diferencias(pagina: string, todos: Trabajo[]): {
@@ -109,14 +160,20 @@ export function diferencias(pagina: string, todos: Trabajo[]): {
     const debe = lineaEstado(t, todos);
     if (estado.trim() !== debe) cambios.push({ old_str: estado, new_str: debe });
     const escrita = bloqueDe(pagina, `Evidencia ${codigo(t)}`);
-    if (!escrita && enlacesPublicados(t).length) sinEvidencia.push(t);
-    else if (escrita && escrita.texto.trim() !== (enlacesPublicados(t).join('\n') || 'Ninguna vigente.')) {
+    if (!escrita && evidencias(t).length) sinEvidencia.push(t);
+    else if (escrita && escrita.texto.trim() !== textoEvidencia(t)) {
       cambios.push({ old_str: escrita.entero, new_str: evidencia(t) });
     }
     t.pasos.forEach((p, i) => {
       const actual = hueco(pagina, t, i + 1);
-      if (p.salida && actual && actual.texto.trim() !== p.salida.texto.trim()) {
-        cambios.push({ old_str: actual.entero, new_str: `${rotulo(t, p, i + 1)}\n${bloque(p.salida.texto)}` });
+      const escrito = actual && (respuesta(pagina, t, i + 1) ?? actual.texto.trim());
+      const debe = contenido(t, p, i + 1);
+      // Solo se sustituye lo que la oficina ya guardó y la persona ya decidió:
+      // una versión que nadie ha visto no se pisa.
+      const decidido = !!escrito?.includes(pendiente(t, i + 1))
+        || ([...recibidas(t, p), ...p.versiones].includes(escrito!) && porDecidir(t, p) !== escrito);
+      if (actual && escrito !== debe.trim() && decidido) {
+        cambios.push({ old_str: actual.entero, new_str: `${rotulo(t, p, i + 1)}\n${bloque(debe)}` });
       }
     });
   }
@@ -124,7 +181,7 @@ export function diferencias(pagina: string, todos: Trabajo[]): {
 }
 
 export class Bandeja {
-  constructor(private conector: Conector, readonly pagina: string) {}
+  constructor(private conector: Conector, readonly pagina: string, private persona = 'la persona') {}
 
   /** Lleva a Notion lo que falte, lo vuelve a leer para comprobar que quedó
       guardado y trae los resultados nuevos. Repetirlo no duplica nada. */
@@ -154,12 +211,13 @@ export class Bandeja {
     }
     const respuestas: Record<string, string> = {};
     for (const t of publicables(todos)) {
-      const paso = turnoDe(t);
-      if (!paso) continue;
-      const texto = respuesta(pagina, t, t.pasos.indexOf(paso) + 1);
-      if (texto) respuestas[paso.tarea] = texto;
+      if (['cancelado', 'fallido'].includes(t.estado)) continue;
+      t.pasos.forEach((p, i) => {
+        const texto = respuesta(pagina, t, i + 1);
+        if (texto && texto !== p.salida?.texto.trim() && texto !== recibidas(t, p).at(-1)) respuestas[p.tarea] = texto;
+      });
     }
-    return { cuando: new Date().toISOString(), respuestas };
+    return { cuando: new Date().toISOString(), respuestas, propuestas: propuestas(pagina, todos, this.persona) };
   }
 
   private async leer(): Promise<string> {

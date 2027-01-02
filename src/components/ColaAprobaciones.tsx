@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
+import { useBandeja } from '../data/bandeja';
 import { useDatos } from '../data/provider';
 import { porSlug } from '../domain/departamentos';
 import type { Slug } from '../domain/types';
@@ -11,10 +12,19 @@ export function ColaAprobaciones({ slug }: { slug?: Slug }) {
   const lista = (datos?.aprobaciones ?? []).filter((a) => (slug ? a.departamento === slug : true));
   const pend = lista.filter((a) => a.estado === 'pendiente');
 
-  if (!lista.length) return <p className="aviso">Nada espera tu decisión.</p>;
+  const propuestas = (useBandeja().ultima?.propuestas ?? []).filter((p) => !slug || p.trabajo.departamento === slug);
+
+  if (!lista.length && !propuestas.length) return <p className="aviso">Nada espera tu decisión.</p>;
 
   return (
     <div className="agentes">
+      {propuestas.map((p) => (
+        <div key={p.codigo} className="agente" style={{ ['--c' as any]: porSlug(p.trabajo.departamento)?.color }}>
+          <span className="av" aria-hidden="true"><ShieldCheck size={16} /></span>
+          <span><b>{p.trabajo.titulo || p.codigo}</b><small>Registrar la propuesta · {p.codigo}</small></span>
+          <Link className="mini p" style={{ marginLeft: 'auto' }} to="/trabajo">Decidir</Link>
+        </div>
+      ))}
       {lista.map((a) => (
         <div key={a.id} className="agente" style={{ ['--c' as any]: porSlug(a.departamento)?.color }}>
           <span className="av" aria-hidden="true"><ShieldCheck size={16} /></span>
