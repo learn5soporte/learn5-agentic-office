@@ -53,7 +53,7 @@ export function crearFichas(estado: Estado | null, tareas: Tarea[], eventos: Eve
     const ids = new Set(suyos.map((t) => t.id));
     const historial = eventos.filter((v) => ids.has(v.id.slice(0, v.id.lastIndexOf(':'))));
     return [e.id, {
-      id: e.id, ejecutor: abierto?.pasos[0].agente ?? nombreDe(e.ejecutor, estado?.persona ?? 'la persona'),
+      id: e.id, ejecutor: abierto?.pasos[0].agente ?? nombreDe(e.ejecutor, estado?.persona ?? 'La persona'),
       asignado: abierto ? 'encargo' : 'configuracion', estado: manda?.estado ?? 'configurada',
       motivo: manda?.motivo ?? 'Está configurada. Nadie le ha encargado nada todavía.',
       desde: historial[0]?.cuando ?? null,
