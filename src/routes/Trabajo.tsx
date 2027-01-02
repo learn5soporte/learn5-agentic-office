@@ -196,7 +196,7 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
         </div>
       </section>
 
-      {nuevo && <Nuevo key={parametros.get('rol') ?? 'general'} hacer={hacer} persona={estado.persona} sugerido={parametros.get('departamento')} rolSugerido={parametros.get('rol')} cerrar={() => setNuevo(false)} />}
+      {nuevo && <Nuevo key={[parametros.get('departamento'),parametros.get('rol'),parametros.get('plantilla')].join(':')} hacer={hacer} persona={estado.persona} sugerido={parametros.get('departamento')} rolSugerido={parametros.get('rol')} plantillaSugerida={parametros.get('plantilla')} cerrar={() => setNuevo(false)} />}
 
       <PanelBandeja bandeja={bandeja} />
       {bandeja.pagina && <PanelMandato estado={estado} hacer={hacer} />}
@@ -371,14 +371,15 @@ function FichaPropuesta({ propuesta: p, hacer, motivo }: { propuesta: Propuesta;
   );
 }
 
-function Nuevo({ hacer, cerrar, sugerido, rolSugerido, persona }: { hacer: Hacer; cerrar: () => void; sugerido: string | null; rolSugerido: string | null; persona: string }) {
+function Nuevo({ hacer, cerrar, sugerido, rolSugerido, plantillaSugerida, persona }: { hacer: Hacer; cerrar: () => void; sugerido: string | null; rolSugerido: string | null; plantillaSugerida: string | null; persona: string }) {
   const [clave] = useState(() => crypto.randomUUID());
-  const [produccion, setProduccion] = useState(false);
+  const [produccion, setProduccion] = useState(plantillaSugerida === 'produccion' && !rolSugerido);
   const rol = porRol(rolSugerido);
-  const [titulo, setTitulo] = useBorrador('titulo' + (rol ? ':' + rol.id : ''));
-  const [instrucciones, setInstrucciones] = useBorrador('instrucciones' + (rol ? ':' + rol.id : ''));
-  const [entregables, setEntregables] = useBorrador('entregables' + (rol ? ':' + rol.id : ''));
-  const [publicarEn, setPublicarEn] = useBorrador('publicar-en' + (rol ? ':' + rol.id : ''));
+  const sufijo = rol ? ':' + rol.id : plantillaSugerida === 'produccion' ? ':produccion' : '';
+  const [titulo, setTitulo] = useBorrador('titulo' + sufijo);
+  const [instrucciones, setInstrucciones] = useBorrador('instrucciones' + sufijo);
+  const [entregables, setEntregables] = useBorrador('entregables' + sufijo);
+  const [publicarEn, setPublicarEn] = useBorrador('publicar-en' + sufijo);
   const [departamento, setDepartamento] = useState<string>(
     (DEPTOS_SIN_LOBBY.find((d) => d.slug === sugerido) ?? DEPTOS_SIN_LOBBY[0]).slug);
   const [redacta, setRedacta] = useState(AGENTES[0].nombre);
