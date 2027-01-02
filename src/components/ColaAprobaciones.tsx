@@ -38,7 +38,7 @@ export function ColaAprobaciones({ slug }: { slug?: Slug }) {
               <button className="mini" onClick={() => resolverAprobacion(a.id, 'rechazada')}>Rechazar</button>
             </span>
           ) : a.estado === 'pendiente' ? (
-            <Link className="mini p" style={{ marginLeft: 'auto' }} to="/trabajo">Decidir</Link>
+            <Link className="mini p" style={{ marginLeft: 'auto' }} to={datos?.mandatos.some((m) => m.id === a.id) ? '/mandatos' : '/trabajo'}>Decidir</Link>
           ) : (
             <span className={`estado${a.estado === 'aprobada' ? ' working' : ''}`}>
               {a.estado}

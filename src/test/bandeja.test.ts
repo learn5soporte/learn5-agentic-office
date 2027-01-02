@@ -18,7 +18,7 @@ it('lleva los encargos a Notion una sola vez y trae la respuesta de cada agente'
 
   expect((await bandeja.sincronizar([t])).respuestas).toEqual({});
   expect(estado.texto).toContain('## Otra sección\nTexto previo.');
-  expect(estado.texto).toContain(`${id} · Estado: En curso · Responsable: ChatGPT · Departamento: Creative Studio`);
+  expect(estado.texto).toContain(`${id} · Estado: Encargado · Responsable: ChatGPT · Departamento: Creative Studio`);
   expect(estado.texto).toContain('````plain text\nEscribe\n```\nalgo\n```\n## con marcas\n````');
   expect(estado.escrituras).toBe(1);
   await bandeja.sincronizar([t]);
@@ -197,7 +197,7 @@ it('lo que responde un agente cambia el estado antes de aceptarlo, y dos respues
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   expect([t.pasos[0].salida, t.pasos[1].previa]).toEqual([{ texto: 'Hay 16.' }, { texto: 'Hay 16.' }]);
   // La revisión era de la versión 1: queda guardada, pero hay que repetirla.
-  expect(situacion(t)).toBe('En curso');
+  expect(situacion(t)).toBe('Encargado');
   expect(porDecidir(t, t.pasos[1])).toBeNull();
   expect(estado.texto).toContain(`PENDIENTE ${id}/2\n\nVersión para revisar: 2.`);
   expect(estado.texto).toContain('Revisión anterior, de la versión 1. Ya no vale para la actual:\nCAMBIOS');
@@ -226,8 +226,8 @@ it('un bloqueo se registra, la persona responde y el agente lo encuentra en su h
   await oficina.desbloquear(t, t.pasos[0], 'Está en Drive.');
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   expect(estado.texto).toContain(`PENDIENTE ${codigo(t)}/1\n\nBloqueo anterior: BLOQUEADO: falta el logo.\nRespuesta de la persona: Está en Drive.`);
-  expect(estado.texto).toContain('Estado: En curso · Responsable: ChatGPT');
-  expect(situacion(t)).toBe('En curso');
+  expect(estado.texto).toContain('Estado: Encargado · Responsable: ChatGPT');
+  expect(situacion(t)).toBe('Encargado');
 }, 30_000);
 
 it('un encargo propuesto en Notion solo existe cuando la persona lo registra, y no se repite', async () => {
@@ -246,7 +246,7 @@ it('un encargo propuesto en Notion solo existe cuando la persona lo registra, y 
   expect(propuestas.map((p) => p.codigo)).toEqual(['COM-10']);
   expect(trabajos.map((t) => t.estado).sort()).toEqual(['activo', 'cancelado']);
   expect(estado.texto).toContain('Entregables:\n1. un borrador\n\nOrigen: propuesta COM-9');
-  expect(estado.texto).toMatch(/Estado: En curso · Responsable: Persona · .*Siguiente: Persona redacta/);
+  expect(estado.texto).toMatch(/Estado: Encargado · Responsable: Persona · .*Siguiente: Persona redacta/);
   expect(estado.texto).toContain('Estado: Cancelado · Responsable: nadie');
   const activo = trabajos.find((t) => t.estado === 'activo')!;
   expect(await oficina.empezar(activo.pasos[0].tarea)).toBeNull();
@@ -272,7 +272,7 @@ it('si cambia lo ya revisado y aceptado, el encargo se reabre hasta que se revis
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   await oficina.resolverVersion(t, conVersionNueva(t)!, 'adoptar');
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
-  expect([t.estado, situacion(t), t.pasos[1].reabierta, evidencias(t)]).toEqual(['activo', 'En curso', true, []]);
+  expect([t.estado, situacion(t), t.pasos[1].reabierta, evidencias(t)]).toEqual(['activo', 'Encargado', true, []]);
   expect(estado.texto).toMatch(/Siguiente: ChatGPT revisa la versión nueva · Versión del resultado: 2/);
   await expect(oficina.anotarEvidencia(t.id, 'entregable:1', 'Otra vez.')).rejects.toThrow('no está pendiente');
 
@@ -351,7 +351,7 @@ it('una revisión sin versión, de otra o con dos no vale, tampoco pegada a mano
   estado.texto = estado.texto.replace(`PENDIENTE ${id}/2`, 'APROBADO');
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   // Se conserva, se dice por qué no cuenta y el hueco vuelve a pedirla.
-  expect([porDecidir(t, t.pasos[1]), situacion(t)]).toEqual([null, 'En curso']);
+  expect([porDecidir(t, t.pasos[1]), situacion(t)]).toEqual([null, 'Encargado']);
   expect(estado.texto).toContain(`PENDIENTE ${id}/2\n\nVersión para revisar: 1.`);
   expect(estado.texto).toContain('no dice qué versión revisó. No vale hasta que lo diga:\nAPROBADO');
   const { escrituras } = estado;

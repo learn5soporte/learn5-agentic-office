@@ -1,0 +1,13 @@
+/* Mandatos de trabajo: el reparto, parte por parte */
+.partes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); grid-template-columns: minmax(0, 1fr); }
+.partes > li { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); padding: var(--s3); border: 1px solid var(--line-2); border-left: 4px solid var(--c, var(--midnight)); border-radius: var(--r-sm); background: var(--paper); }
+.partes > .hecha { background: var(--paper-2); }
+.parte-cab { display: flex; gap: var(--s2); align-items: flex-start; justify-content: space-between; }
+.parte-cab > div { min-width: 0; overflow-wrap: anywhere; }
+.parte-cab small { display: block; font-size: 13.5px; color: var(--slate); }
+.parte-cab svg { color: var(--ok); vertical-align: -2px; }
+.parte-cab .boton svg { color: inherit; }
+.parte-cab .estado-trabajo { flex: 0 1 auto; }
+@media (max-width: 640px) {
+  .partes .parte-cab:has(.estado-trabajo) { flex-direction: column; }
+}

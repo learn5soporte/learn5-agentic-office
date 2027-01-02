@@ -9,6 +9,7 @@ import { PanelActividad } from './app/PanelActividad';
 import { Lobby } from './routes/Lobby';
 import { Departamento } from './routes/Departamento';
 import { Trabajo } from './routes/Trabajo';
+import { Mandatos } from './routes/Mandatos';
 import { Agentes } from './routes/Agentes';
 import { Especialidad } from './routes/Especialidad';
 import '@fontsource-variable/plus-jakarta-sans';
@@ -30,7 +31,7 @@ function AvisoFallo() {
 function Oficina() {
   const [menu, setMenu] = useState(false);
   // En la pantalla de encargos, el panel lateral repetiría lo mismo.
-  const trabajando = useLocation().pathname === '/trabajo';
+  const trabajando = ['/trabajo', '/mandatos'].includes(useLocation().pathname);
 
   return (
     <>
@@ -44,6 +45,7 @@ function Oficina() {
               <Route path="/" element={<Lobby />} />
               <Route path="/departments/:slug" element={<Departamento />} />
               <Route path="/trabajo" element={<Trabajo />} />
+              <Route path="/mandatos" element={<Mandatos />} />
               <Route path="/agentes" element={<Agentes />} />
               <Route path="/agentes/:rol" element={<Especialidad />} />
               <Route path="*" element={<Lobby />} />

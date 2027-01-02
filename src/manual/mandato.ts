@@ -21,6 +21,8 @@ export interface Mandato extends Limites { id: string; desde: string }
 
 export const ROTULO_MANDATO = 'Mandato interno de la oficina:';
 export const SIN_MANDATO = `${ROTULO_MANDATO} ninguno vigente. Toda propuesta espera a la persona.`;
+/** La pantalla no deja activarlo mientras falte la revisión independiente. */
+export const PENDIENTE_DE_REVISION = true as boolean;
 export const DIAS_MAXIMOS = 30;
 export const ENCARGOS_MAXIMOS = 50;
 

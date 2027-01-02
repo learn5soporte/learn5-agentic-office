@@ -75,7 +75,7 @@ it('recorre un mandato entero: reparto, autorización, dependencias, revisión, 
   const parte = (n: number) => avances(e.necesidades[0], e.trabajos)[n - 1].trabajo!;
   const copy = codigo(parte(1));
   const diseno = codigo(parte(2));
-  expect([situacion(parte(1)), situacion(parte(2))]).toEqual(['En curso', `Espera a ${copy}`]);
+  expect([situacion(parte(1)), situacion(parte(2))]).toEqual(['Encargado', `Espera a ${copy}`]);
   expect(estado.texto).toContain(`${MT} · Mandato: En marcha · Partes terminadas: 0 de 2`);
   expect(estado.texto).toContain('2. Creative Studio, Diseño gráfico. Lo hace Claude y lo revisa ChatGPT. Necesita antes: 1.');
   // La segunda parte no aparece como encargo hasta que le toca, ni pide otro permiso.
@@ -91,6 +91,7 @@ it('recorre un mandato entero: reparto, autorización, dependencias, revisión, 
   ({ e } = await vuelta(oficina, bandeja));
   expect([ficha().estado, parte(1).pasos[0].versiones]).toEqual(['trabajando', []]);
   expect(estado.texto).toContain('EN CURSO · ChatGPT');
+  expect(situacion(parte(1))).toBe('En curso');
 
   const entregar = async (n: number, paso: 1 | 2, texto: string, como: 'completada' | 'revision' = 'completada') => {
     estado.texto = rellenar(estado.texto, codigo(parte(n)), paso, texto);

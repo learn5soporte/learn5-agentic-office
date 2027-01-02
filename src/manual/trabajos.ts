@@ -292,6 +292,9 @@ export function situacion(t: Trabajo): string {
   if (esBloqueo(respuesta)) return 'Bloqueado';
   if (respuesta) return turnoDe(t)!.accion === 'revisar' ? 'Revisión por aceptar' : 'Respuesta por aceptar';
   if (t.estado === 'propuesto' && t.enMandato) return t.espera.length ? `Espera a ${t.espera.join(', ')}` : 'Por empezar';
+  // «En curso» es solo lo que alguien dijo que empezó, no lo que está a la espera.
+  const turno = turnoDe(t);
+  if (turno && (turno.estado !== 'running' || turno.reabierta) && !senalDe(t, turno)) return 'Encargado';
   if (t.estado !== 'completado') return ESTADOS[t.estado];
   const todos = entregablesDe(t);
   const hechos = todos.filter((e) => constancia(t, e)?.evidencia);
@@ -319,7 +322,7 @@ export function siguiente(t: Trabajo, todos: Trabajo[]): string {
   if (esperaCambios(t, todos)) return 'pedir la corrección o cerrar';
   if (!esperaEntrega(t)) return 'ninguna';
   if (porAprobar(t).length) return 'aprobar las imágenes';
-  return `entregar y anotar la evidencia de ${porEntregar(t).map((e) => e.texto).join('; ')}`;
+  return `entregar y anotar la evidencia de ${porEntregar(t).map((e) => e.texto.replace(/\.$/, '')).join('; ')}`;
 }
 
 /** Un suceso del historial. Los dichos sin evidencia se leen como lo que son. */

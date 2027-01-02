@@ -12,6 +12,9 @@ export const ENTREGABLES_PRODUCCION = [
   'Archivos preparados para Moodle: preguntas en formato GIFT, contenido en HTML y guía de montaje, sin subirlos a ningún LMS',
 ].join('\n');
 
+/** Las especialidades que participan en el paquete. */
+export const ESPECIALIDADES_PRODUCCION = ['operations-instruction', 'operations-content', 'operations-visual', 'operations-qa', 'operations-lms'];
+
 export function encargoProduccion(brief: string): string {
   if (!brief.trim()) throw new Error('Describe el proyecto antes de crear el encargo.');
   return [
