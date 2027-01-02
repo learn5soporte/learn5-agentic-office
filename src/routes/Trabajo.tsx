@@ -8,14 +8,14 @@ import { AGENTES } from '../manual/agentes';
 import { encargoProduccion, entregablesProduccion, ENTREGABLES_PRODUCCION } from '../manual/produccion';
 import { useBandeja, type EstadoBandeja } from '../data/bandeja';
 import { idDePagina } from '../manual/bandeja';
-import { DIAS_MAXIMOS, ENCARGOS_MAXIMOS, freno, fuera, paraAgrupar, porMandato, usados, vigente } from '../manual/mandato';
+import { DIAS_MAXIMOS, ENCARGOS_MAXIMOS, freno, paraAgrupar, porMandato, propuestaDelicada, usados, vigente } from '../manual/mandato';
 import { canales, type Propuesta } from '../manual/propuestas';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
 import { abrirOficina } from '../manual/sesion';
 import {
   VERBO, codigo, constancia, conVersionNueva, correcciones, decidePersona, entregablesDe, esBloqueo, esperaEntrega, faltaEvidencia,
   leerEnlaces, porAprobar, porDecidir, recibidas, respuestaPorAceptar, revisadoPor, revisionesCaducadas, sePublica, situacion, suceso, textoEncargo,
-  turnoDe, type Entregable,
+  turnoDe, notaVersion, versionActual, type Entregable,
 } from '../manual/trabajos';
 import { descargar } from '../manual/descargar';
 import { direccion, elegirArchivos, traer } from '../manual/imagenes';
@@ -173,7 +173,6 @@ function PanelBandeja({ bandeja: b }: { bandeja: EstadoBandeja }) {
 
 function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; oficina: Oficina }) {
   const bandeja = useBandeja();
-  const mandato = vigente(estado);
   const [parametros] = useSearchParams();
   const abiertos = estado.trabajos.filter((t) => t.estado === 'activo' || decidePersona(t, estado.trabajos));
   const cerrados = estado.trabajos.filter((t) => !abiertos.includes(t));
@@ -200,10 +199,12 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
       <PanelBandeja bandeja={bandeja} />
       {bandeja.pagina && <PanelMandato estado={estado} hacer={hacer} />}
 
+      <Sospechas bandeja={bandeja} />
+
       <DecidirJuntas estado={estado} propuestas={bandeja.ultima?.propuestas ?? []} hacer={hacer} />
 
       {bandeja.ultima?.propuestas.filter((p) => !estado.trabajos.some((t) => t.clave === p.trabajo.clave))
-        .map((p) => <FichaPropuesta key={p.codigo} propuesta={p} hacer={hacer} motivo={mandato && fuera(mandato, p)} />)}
+        .map((p) => <FichaPropuesta key={p.codigo} propuesta={p} hacer={hacer} />)}
 
       {abiertos.map((t) => <Ficha key={t.id} trabajo={t} hacer={hacer} intento={correcciones(t, estado.trabajos).length + 1} />)}
       {abiertos.length === 0 && !nuevo && <p className="aviso">No hay trabajos abiertos. Crea uno para empezar.</p>}
@@ -238,6 +239,27 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
   );
 }
 
+/** Lo que la página de Notion dice y la oficina no autorizó. */
+function Sospechas({ bandeja: b }: { bandeja: EstadoBandeja }) {
+  const [error, setError] = useState<string | null>(null);
+  const { ajenos = [], alterados = [] } = b.ultima ?? {};
+  if (!ajenos.length && !alterados.length) return null;
+  return (
+    <section className="tarjeta pila-corta" aria-label="Cambios sin autorizar en Notion">
+      {ajenos.length > 0 && <p className="aviso amarillo">En Notion hay encargos que esta oficina no autorizó: {ajenos.join(', ')}. Nadie debería trabajar en ellos.</p>}
+      {alterados.map((c) => (
+        <div key={c} className="pila-corta">
+          <p className="aviso amarillo">El texto del encargo {c} en Notion no es el que autorizaste.</p>
+          <div className="acciones">
+            <button className="boton" type="button" disabled={b.ocupada} onClick={() => { setError(null); b.restaurar(c).catch((e) => setError(mensaje(e))); }}>Volver a poner el autorizado</button>
+          </div>
+        </div>
+      ))}
+      {error && <p className="aviso-fallo" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 /** Permiso con límites para el trabajo interno. Nace apagado. */
 function PanelMandato({ estado, hacer }: { estado: Estado; hacer: Hacer }) {
   const [abierto, setAbierto] = useState(false);
@@ -245,7 +267,7 @@ function PanelMandato({ estado, hacer }: { estado: Estado; hacer: Hacer }) {
   const [maximo, setMaximo] = useState('5');
   const [dias, setDias] = useState('7');
   const mandato = vigente(estado);
-  const frena = mandato && freno(mandato, estado.trabajos);
+  const frena = mandato && freno(estado.trabajos);
 
   const activar = async (e: FormEvent) => {
     e.preventDefault();
@@ -270,7 +292,7 @@ function PanelMandato({ estado, hacer }: { estado: Estado; hacer: Hacer }) {
   if (!abierto) {
     return (
       <section className="tarjeta franja" aria-label="Mandato interno">
-        <p className="ayuda"><b>Mandato interno apagado.</b> Cada propuesta espera tu permiso, una por una.</p>
+        <p className="ayuda"><b>Mandato interno apagado.</b> Cada resultado espera tu permiso para pasar a revisión.</p>
         <button className="boton" type="button" onClick={() => setAbierto(true)}>Configurar límites</button>
       </section>
     );
@@ -278,7 +300,7 @@ function PanelMandato({ estado, hacer }: { estado: Estado; hacer: Hacer }) {
   return (
     <form className="tarjeta formulario" onSubmit={activar} aria-label="Mandato interno">
       <h2>Mandato interno</h2>
-      <p className="ayuda">Dentro de estos límites, la oficina registra las propuestas de {AGENTES.map((a) => a.nombre).join(' y ')} y pasa cada resultado al otro para que lo revise. Tú sigues aprobando el resultado final. No publica, no envía y no gasta, y se para si alguien se bloquea o no hay acuerdo.</p>
+      <p className="ayuda">Dentro de estos límites, la oficina pasa a revisión el resultado de los encargos que tú ya autorizaste, sin esperarte. No registra propuestas: eso lo sigues decidiendo tú. También apruebas tú el resultado final. No publica, no envía y no gasta, y se para si alguien se bloquea o no hay acuerdo.</p>
       <fieldset className="casillas">
         <legend>Departamentos</legend>
         {DEPTOS_SIN_LOBBY.map((d) => (
@@ -348,15 +370,17 @@ function DecidirJuntas({ estado, propuestas, hacer }: { estado: Estado; propuest
 }
 
 /** Un encargo que alguien propuso en Notion. Hasta que se registra no existe. */
-function FichaPropuesta({ propuesta: p, hacer, motivo }: { propuesta: Propuesta; hacer: Hacer; motivo: string | null }) {
+function FichaPropuesta({ propuesta: p, hacer }: { propuesta: Propuesta; hacer: Hacer }) {
   const { trabajo: t } = p;
+  const palabras = propuestaDelicada(p);
   return (
     <article className="tarjeta ficha" aria-label={`Propuesta ${p.codigo}`}>
       <header><h2>{t.titulo || p.codigo}</h2><span className="estado-trabajo propuesto">Propuesta de Notion</span></header>
       <div className="pila-corta">
         <p className="ayuda">{p.codigo} · {porSlug(t.departamento)?.rotulo ?? 'sin departamento'} · lo hace {t.redacta}, {t.revisa ? `lo revisa ${t.revisa} y ` : ''}lo apruebas tú</p>
         <pre className="texto corto" tabIndex={0} aria-label="Encargo propuesto">{textoEncargo({ ...t, publicar_en: t.publicarEn })}</pre>
-        {motivo && !p.problemas.length && <p className="ayuda">El mandato interno no la registra porque {motivo}.</p>}
+        <p className="ayuda">Está escrita en una página que otros pueden editar, y la oficina no puede comprobar quién la escribió. Registra solo lo que reconozcas.
+          {palabras.length > 0 && ` Menciona: ${palabras.join(', ')}. Registrarla no autoriza a hacerlo.`}</p>
         {p.problemas.length > 0
           ? <p className="aviso amarillo">No se puede registrar todavía. Hay que corregirla en Notion: {p.problemas.join('; ')}.</p>
           : (
@@ -495,7 +519,7 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
 
   return (
     <div className="pila-corta">
-      <p className="ayuda">{codigo(t)} · {porSlug(t.departamento)?.rotulo} · creado el {fecha(t.creado)}{porMandato(t) && ' · registrado por el mandato interno'}</p>
+      <p className="ayuda">{codigo(t)} · {porSlug(t.departamento)?.rotulo} · creado el {fecha(t.creado)}{porMandato(t) && ' · cubierto por el mandato interno'}</p>
       <ol className="turnos">
         {t.pasos.map((p) => (
           <li key={p.tarea} className={p.salida ? 'hecho' : p === turno ? 'ahora' : ''}
@@ -523,7 +547,9 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
       {turno && esBloqueo(llegada) && <Bloqueo key={llegada} trabajo={t} paso={turno} motivo={llegada} hacer={hacer} />}
 
       {turno && !llegada && caducadas.length > 0 && (
-        <p className="aviso amarillo">La revisión que había es de la versión {caducadas.at(-1)!.sobre} y ahora vale la {revisadoPor(t, turno)!.version}.
+        <p className="aviso amarillo">{caducadas.at(-1)!.sobre
+          ? `La revisión que había es de la versión ${caducadas.at(-1)!.sobre} y ahora vale la ${versionActual(t, revisadoPor(t, turno)!)}.`
+          : 'La revisión que llegó no dice qué versión revisó, así que no cuenta.'}
           Queda en el historial, pero {turno.agente} tiene que volver a revisar.</p>
       )}
 
@@ -540,6 +566,10 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
       {conNueva && <VersionNueva trabajo={t} paso={conNueva} hacer={hacer} />}
 
       {intento && t.estado === 'en_revision' && <Correccion trabajo={t} hacer={hacer} intento={intento} />}
+
+      {t.estado === 'fallido' && porMandato(t) && !t.historial.some((s) => s.accion === 'archivar') && (
+        <div className="acciones"><button className="boton" type="button" onClick={() => hacer((o) => o.archivar(t.id))}>Visto, el mandato puede seguir</button></div>
+      )}
 
       {t.estado === 'completado' && <Entrega trabajo={t} hacer={hacer} />}
 
@@ -765,7 +795,7 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
   const enNotion = !!bandeja.ultima;
   const encargo = enNotion
     ? `Atiende el encargo ${codigo(trabajo)} de la bandeja de la oficina, en https://www.notion.so/${bandeja.pagina}. Escribe el resultado allí, en su hueco PENDIENTE. No envíes ni publiques nada.`
-    : encargoParaPegar(paso);
+    : [encargoParaPegar(paso), ...(paso.accion === 'revisar' ? [notaVersion(versionActual(trabajo, revisadoPor(trabajo, paso)!) ?? 1)] : [])].join('\n\n');
   const traida = porDecidir(trabajo, paso);
   const vacia = !respuesta.trim();
   // Lo que se esté escribiendo aquí no se pisa; una respuesta anterior de Notion, sí.

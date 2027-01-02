@@ -15,7 +15,7 @@ export const SUCESOS: Record<string, string> = {
   aprobar_imagenes: 'Imágenes aprobadas', publicar: 'Publicado', entregar: 'Entregado', reabrir: 'Vuelve a estar sin entregar',
   recibir: 'Llegó de Notion', adoptar: 'Se usa la versión nueva', conservar: 'Se conserva la versión aceptada',
   desbloquear: 'Bloqueo respondido', revisar_version: 'Revisión anotada', aceptar_revision: 'Revisión aceptada',
-  mandato_registrar: 'Registrado por el mandato interno', mandato_revisar: 'Pasado a revisión por el mandato interno',
+  mandato_reservar: 'Cubierto por el mandato interno', mandato_revisar: 'Pasado a revisión por el mandato interno',
   rechazar_revision: 'La revisión pide cambios', evidencia: 'Evidencia anotada', descartar_entregable: 'Entregable descartado',
 };
 
@@ -48,13 +48,13 @@ export function porDecidir(t: Trabajo, p: Paso): string | null {
   const { texto } = suyos[i].detalle;
   const revisado = revisadoPor(t, p);
   const sobre = revisado && versionRevisada(t, revisado, suyos[i]);
-  // Una revisión de otra versión no vale para esta.
-  if (revisado && sobre && sobre !== versionActual(t, revisado)) return null;
+  // Una revisión de otra versión, o que no dice de cuál es, no vale para esta.
+  if (revisado && sobre !== versionActual(t, revisado) && !esBloqueo(texto)) return null;
   return texto === p.salida?.texto ? null : texto;
 }
 
 /** Sobre qué versión se hizo una revisión recibida. Las de antes de anotarlo
-    son de la última que había llegado entonces. */
+    son de la última que había llegado entonces; cero es que no lo dijo. */
 export const versionRevisada = (t: Trabajo, revisado: Paso, s: Suceso): number => s.detalle.sobre
   ?? Math.max(1, new Set(t.historial.slice(0, t.historial.indexOf(s))
     .filter((x) => x.accion === 'recibir' && x.detalle.tarea === revisado.tarea && !esBloqueo(x.detalle.texto))
@@ -71,9 +71,28 @@ export function versionActual(t: Trabajo, p: Paso): number | null {
   return texto === null || esBloqueo(texto) ? null : p.versiones.indexOf(texto) + 1;
 }
 
-/** La versión que una revisión dice haber revisado. */
-export const versionDeclarada = (texto: string): number | null =>
-  Number(/versi[oó]n revisada:?\s*v?(\d+)/i.exec(texto)?.[1]) || null;
+/** La versión que una revisión dice haber revisado. Si nombra dos, ninguna. */
+export function versionDeclarada(texto: string): number | null {
+  const dichas = new Set([...texto.matchAll(/versi[oó]n revisada:?\s*v?(\d+)/gi)].map((m) => Number(m[1])));
+  return (dichas.size === 1 && [...dichas][0]) || null;
+}
+
+/** Lo que tiene que llevar toda revisión nueva. */
+export const notaVersion = (n: number) =>
+  `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade dos líneas: «Versión revisada:» y su número, y «Cambios pendientes:» con la palabra ninguno o la lista.`;
+
+/** Por qué una revisión no vale para la versión actual, o nulo si vale.
+    Se mira el texto que se guarda, venga de Notion o pegado a mano. Las que
+    llegaron antes de exigir la versión valen para la que había entonces. */
+export function faltaVersion(t: Trabajo, p: Paso, texto: string): string | null {
+  const revisado = revisadoPor(t, p);
+  if (!revisado) return null;
+  const actual = versionActual(t, revisado) ?? 1;
+  const recibida = deTarea(t, p).filter((s) => s.accion === 'recibir' && s.detalle.texto === texto).at(-1);
+  const sobre = versionDeclarada(texto) ?? (recibida && versionRevisada(t, revisado, recibida));
+  if (!sobre) return `La revisión no dice qué versión revisó. Añade una línea que diga «Versión revisada: ${actual}», si es la que se revisó.`;
+  return sobre === actual ? null : `Esa revisión es de la versión ${sobre}, y ahora vale la ${actual}. Hay que volver a revisar.`;
+}
 
 /** Revisiones que se quedaron sin valor porque el resultado cambió después. */
 export function revisionesCaducadas(t: Trabajo, p: Paso): { texto: string; sobre: number }[] {
@@ -178,6 +197,33 @@ const DOMINIOS: Record<string, string[]> = {
   x: ['x.com', 'twitter.com'], youtube: ['youtube.com', 'youtu.be'], tiktok: ['tiktok.com'],
 };
 
+/* Dónde va el identificador de una publicación en cada red. El mismo post se
+   copia con otro dominio, otra barra final o parámetros de seguimiento. */
+const PUBLICACION: Record<string, RegExp[]> = {
+  linkedin: [/(?:activity|share|ugcpost)[:-](\d+)/i, /\/(posts|pulse)\/([^/]+)/i, /^lnkd\.in\/([\w-]+)/i],
+  instagram: [/\/(?:p|reels?|tv)\/([\w-]+)/i],
+  facebook: [/[?&](?:story_fbid|fbid|v)=([\w-]+)/i, /\/(?:posts|videos|reel|permalink)\/(?:[^/]+\/)*([\w-]+)/i,
+    /\/share\/(?:[a-z]\/)?([\w-]+)/i, /^fb\.watch\/([\w-]+)/i],
+  x: [/\/status(?:es)?\/(\d+)/i],
+  youtube: [/[?&]v=([\w-]+)/i, /^youtu\.be\/([\w-]+)/i, /\/(?:shorts|live|embed)\/([\w-]+)/i],
+  tiktok: [/\/(?:video|photo)\/(\d+)/i, /^(?:vm|vt)\.tiktok\.com\/([\w-]+)/i, /\/t\/([\w-]+)/i],
+};
+const SEGUIMIENTO = /^(?:utm_.*|igsh|igshid|img_index|fbclid|gclid|mibextid|rcm|trk|trackingid|si|ref|ref_src|ref_url|hl|lang)$/i;
+
+/** Qué publicación es, aunque el enlace venga escrito de otra forma. Nulo si en
+    una red conocida no lleva a ninguna. Que exista de verdad no se comprueba. */
+export function publicacion(canal: string, u: URL): string | null {
+  const sitio = u.hostname.toLowerCase().replace(/^(?:www|m|mobile|web)\./, '');
+  const ruta = u.pathname.replace(/%3A/gi, ':').replace(/\/+$/, '');
+  const red = PUBLICACION[canal.toLowerCase()];
+  if (red) {
+    const hallado = red.map((r) => r.exec(sitio + ruta + u.search)).find(Boolean);
+    return hallado ? `${canal.toLowerCase()}:${hallado.at(-1)}` : null;
+  }
+  const resto = [...u.searchParams].filter(([k]) => !SEGUIMIENTO.test(k)).sort().map((p) => p.join('=')).join('&');
+  return `${sitio}${ruta}?${resto}`;
+}
+
 /** Por qué un texto no demuestra la entrega, o nulo si la demuestra. */
 export function faltaEvidencia(e: Entregable, texto: string): string | null {
   if (e.canal === undefined) return texto.trim() ? null : 'Di dónde quedó, a quién le llegó o qué resultado tuvo.';
@@ -189,8 +235,10 @@ export function faltaEvidencia(e: Entregable, texto: string): string | null {
   if (dominios && !urls.every((u) => dominios.some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`)))) {
     return `Hay un enlace que no es de ${e.canal}.`;
   }
-  const distintos = new Set(urls.map((u) => u.hostname + u.pathname + u.search)).size;
-  if (distintos < enlaces.length) return 'Hay un enlace repetido.';
+  const publicaciones = urls.map((u) => publicacion(e.canal!, u));
+  if (publicaciones.includes(null)) return `Hay un enlace de ${e.canal} que no es de una publicación concreta.`;
+  const distintos = new Set(publicaciones).size;
+  if (distintos < enlaces.length) return 'Hay un enlace repetido: dos llevan a la misma publicación.';
   return distintos < e.piezas ? `Son ${e.piezas} publicaciones y hay ${distintos === 1 ? 'un enlace' : `${distintos} enlaces`}.` : null;
 }
 
