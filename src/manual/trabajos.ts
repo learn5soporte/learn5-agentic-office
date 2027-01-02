@@ -13,7 +13,7 @@ export const SUCESOS: Record<string, string> = {
   fallido: 'Cerrado sin resultado', bloquear: 'Bloqueado', omitir: 'No se pudo empezar', cancelar: 'Cancelado',
   archivar: 'Cerrado sin pedir la corrección',
   aprobar_imagenes: 'Imágenes aprobadas', publicar: 'Publicado', entregar: 'Entregado', reabrir: 'Vuelve a estar sin entregar',
-  recibir: 'Llegó de Notion', adoptar: 'Se usa la versión nueva', conservar: 'Se conserva la versión aceptada',
+  recibir: 'Llegó de Notion', senal: 'Avisó de que empezó', liberar_parte: 'Le llegó el turno en su mandato', adoptar: 'Se usa la versión nueva', conservar: 'Se conserva la versión aceptada',
   desbloquear: 'Bloqueo respondido', revisar_version: 'Revisión anotada', aceptar_revision: 'Revisión aceptada',
   mandato_reservar: 'Cubierto por el mandato interno', mandato_revisar: 'Pasado a revisión por el mandato interno',
   rechazar_revision: 'La revisión pide cambios', evidencia: 'Evidencia anotada', descartar_entregable: 'Entregable descartado',
@@ -155,6 +155,15 @@ export const respuestaPorAceptar = (t: Trabajo): string | null => {
   const turno = turnoDe(t);
   return turno ? porDecidir(t, turno) : null;
 };
+/** Quien empieza lo dice en su hueco. Es lo único que demuestra que trabaja. */
+export const esSenal = (texto: string | null): boolean => /^EN CURSO\b/i.test(texto ?? '');
+/** El último aviso de que alguien empezó un paso, si desde entonces no respondió. */
+export function senalDe(t: Trabajo, p: Paso): Suceso | undefined {
+  const suyos = deTarea(t, p);
+  const i = suyos.map((s) => s.accion).lastIndexOf('senal');
+  return i >= 0 && !suyos.slice(i + 1).some((s) => ['recibir', 'cerrar'].includes(s.accion)) ? suyos[i] : undefined;
+}
+
 /** Quien no puede seguir empieza su respuesta con BLOQUEADO y explica por qué. */
 export const esBloqueo = (texto: string | null): texto is string => /^BLOQUEAD[OA]\b/i.test(texto ?? '');
 
@@ -282,6 +291,7 @@ export function situacion(t: Trabajo): string {
   const respuesta = respuestaPorAceptar(t);
   if (esBloqueo(respuesta)) return 'Bloqueado';
   if (respuesta) return turnoDe(t)!.accion === 'revisar' ? 'Revisión por aceptar' : 'Respuesta por aceptar';
+  if (t.estado === 'propuesto' && t.enMandato) return t.espera.length ? `Espera a ${t.espera.join(', ')}` : 'Por empezar';
   if (t.estado !== 'completado') return ESTADOS[t.estado];
   const todos = entregablesDe(t);
   const hechos = todos.filter((e) => constancia(t, e)?.evidencia);
@@ -294,12 +304,12 @@ export function situacion(t: Trabajo): string {
 }
 
 /** Si lo siguiente lo tiene que hacer la persona que lleva la oficina. */
-export const decidePersona = (t: Trabajo, todos: Trabajo[]) => t.estado === 'propuesto'
+export const decidePersona = (t: Trabajo, todos: Trabajo[]) => (t.estado === 'propuesto' && !t.enMandato)
   || !!conVersionNueva(t) || respuestaPorAceptar(t) !== null || esperaCambios(t, todos) || esperaEntrega(t);
 
 /** La siguiente acción, para quien lea el encargo sin conocerlo. */
 export function siguiente(t: Trabajo, todos: Trabajo[]): string {
-  if (t.estado === 'propuesto') return 'autorizar el encargo';
+  if (t.estado === 'propuesto') return t.enMandato ? 'esperar a lo que necesita' : 'autorizar el encargo';
   if (conVersionNueva(t)) return 'elegir entre la versión nueva y la aceptada';
   const respuesta = respuestaPorAceptar(t);
   if (esBloqueo(respuesta)) return 'responder al bloqueo';

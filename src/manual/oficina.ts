@@ -6,9 +6,13 @@ import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
 import { faltaLimites, fuera, siguienteAccion, vigente, freno, usados, type Limites, type Mandato } from './mandato';
+import {
+  avances, claveParte, estadoNecesidad, faltaCerrar, leerNecesidades, problemasReparto, sugerir, trabajoDe, vigenteDe,
+  type Necesidad, type Parte, type SucesoNecesidad,
+} from './necesidades';
 import { problemasTrabajo, type Propuesta } from './propuestas';
 import {
-  conVersiones, entregablesDe, esBloqueo, faltaEvidencia, faltaVersion, porDecidir, recibidas, revisadoPor, textoEncargo,
+  codigo, conVersionNueva, conVersiones, entregablesDe, esBloqueo, faltaEvidencia, faltaVersion, porDecidir, recibidas, revisadoPor, senalDe, textoEncargo,
   versionActual, versionDeclarada,
 } from './trabajos';
 
@@ -29,6 +33,10 @@ export interface NuevoTrabajo {
   /** Nulo si no lo revisa otro agente. */
   revisa: string | null;
   correccion?: { version_anterior: string; observaciones: string };
+  /** Los ids de las especialidades que participan. */
+  especialidades?: string[];
+  /** Las claves de los encargos cuyo resultado necesita antes de empezar. */
+  dependeDe?: string[];
 }
 
 export interface Paso {
@@ -60,6 +68,12 @@ export interface Trabajo {
   pasos: Paso[];
   historial: Suceso[];
   imagenes: Imagen[];
+  /** Es parte de un mandato ya autorizado: no espera otro permiso. */
+  enMandato: boolean;
+  /** Los códigos de lo que todavía le falta para empezar. */
+  espera: string[];
+  /** Los resultados aceptados con los que empezó. */
+  apoyos: { codigo: string; texto: string }[];
 }
 
 export interface Estado {
@@ -73,6 +87,7 @@ export interface Estado {
   mandato: Mandato | null;
   huboMandato: boolean;
   trabajos: Trabajo[];
+  necesidades: Necesidad[];
 }
 
 const CONSULTA = `
@@ -86,6 +101,9 @@ const CONSULTA = `
         then m.detalle || jsonb_build_object('id', m.id, 'desde', m.cuando) end
       from core.eventos m where m.entidad = 'orq_control' and m.accion in ('mandato_activar', 'mandato_retirar')
       order by m.cuando desc limit 1),
+    'sucesos', (select coalesce(json_agg(json_build_object(
+        'id', n.entidad_id, 'accion', n.accion, 'cuando', n.cuando, 'detalle', n.detalle) order by n.cuando), '[]')
+      from core.eventos n where n.entidad = 'necesidad'),
     'trabajos', (select coalesce(json_agg(json_build_object(
       'id', f.id, 'clave', f.clave, 'nombre', f.nombre, 'estado', f.estado, 'motivo', f.motivo, 'creado', f.creado,
       'departamento', (select t.departamento from core.tareas t join core.orq_pasos p on p.tarea_id = t.id
@@ -101,6 +119,26 @@ const CONSULTA = `
           or e.entidad_id in (select tarea_id from core.orq_pasos where flujo_id = f.id)))
     ) order by f.creado desc), '[]') from core.orq_flujos f)
   ) as estado from core.orq_control c`;
+
+/** De qué encargos depende este, con la versión que vale de cada uno. */
+const dependencias = (t: Trabajo, todos: Trabajo[]) => ((t.pasos[0].entrada.depende_de ?? []) as string[]).map((clave) => {
+  const primero = todos.find((x) => x.clave === clave);
+  return { clave, trabajo: primero && vigenteDe(primero, todos) };
+});
+
+/** Lo que un encargo debe al mandato del que es parte. */
+function conMandato(t: Trabajo, todos: Trabajo[], necesidades: Necesidad[]): Trabajo {
+  const n = necesidades.find((x) => x.partes.some((p) => claveParte(x.id, p.n) === t.clave));
+  const omitida = (clave: string) => !!n?.partes.some((p) => claveParte(n.id, p.n) === clave && n.omitidas[p.n] !== undefined);
+  const suyas = dependencias(t, todos);
+  const usa: string[] = t.historial.find((s) => s.accion === 'liberar_parte')?.detalle.usa ?? [];
+  return {
+    ...t, enMandato: !!n?.autorizada && !n.cancelada,
+    espera: suyas.filter((d) => !omitida(d.clave) && !(d.trabajo?.estado === 'completado' && !conVersionNueva(d.trabajo)))
+      .map((d) => (d.trabajo ? codigo(d.trabajo) : 'una parte que falta')),
+    apoyos: usa.map((c) => ({ codigo: c, texto: todos.find((x) => codigo(x) === c)?.pasos[0].salida?.texto ?? '' })),
+  };
+}
 
 export class Oficina {
   private usuario: string | null = null;
@@ -138,11 +176,11 @@ export class Oficina {
 
   private async estado(): Promise<Estado | null> {
     if (!this.usuario) return null;
-    const [{ estado }] = await this.base.como<{ estado: Estado }>(this.usuario, CONSULTA);
-    return {
-      ...estado,
-      trabajos: estado.trabajos.map((t) => conVersiones({ ...t, imagenes: this.imagenes[t.id] ?? [] })),
-    };
+    const [{ estado: { sucesos, ...estado } }] = await this.base.como<{ estado: Estado & { sucesos: SucesoNecesidad[] } }>(this.usuario, CONSULTA);
+    const necesidades = leerNecesidades(sucesos);
+    const trabajos = estado.trabajos.map((t) =>
+      conVersiones({ ...t, imagenes: this.imagenes[t.id] ?? [], enMandato: false, espera: [], apoyos: [] }));
+    return { ...estado, necesidades, trabajos: trabajos.map((t) => conMandato(t, trabajos, necesidades)) };
   }
 
   /** Trae lo que se haya guardado desde otra pestaña o dispositivo. */
@@ -199,7 +237,9 @@ export class Oficina {
     const pasos: unknown[] = [{
       ...comun, titulo: t.titulo, agente: t.redacta, accion: 'redactar',
       entrada: { instrucciones: t.instrucciones, ...(t.entregables && { entregables: t.entregables }),
-        ...(t.publicarEn?.length && { publicar_en: t.publicarEn }), ...t.correccion },
+        ...(t.publicarEn?.length && { publicar_en: t.publicarEn }), ...t.correccion,
+        ...(t.especialidades?.length && { especialidades: t.especialidades }),
+        ...(t.dependeDe?.length && { depende_de: t.dependeDe }) },
     }];
     if (t.revisa) {
       pasos.push({
@@ -235,6 +275,109 @@ export class Oficina {
       if (decision === 'descartar') await this.pedir('select core.orq_cancelar($1, $2)', [id, 'Cancelado desde la oficina.']);
       return id;
     });
+  }
+
+  /* Mandatos de trabajo. Cada uno es una necesidad con su reparto; todo queda en
+     la bitácora, y lo que se hace son encargos normales de la oficina. */
+  async registrarNecesidad(titulo: string, texto: string, partes?: Parte[]): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.cambiar(async () => {
+      if (!titulo.trim() || !texto.trim()) throw new Error('Describe la necesidad y ponle un título.');
+      const persona = (await this.estado())!.persona;
+      await this.anotarNecesidad(id, 'registrar', {
+        titulo: titulo.trim(), texto: texto.trim(), partes: partes ?? sugerir(texto, titulo.trim(), persona),
+      });
+    });
+    return id;
+  }
+
+  /** Guarda otro reparto. Solo mientras no esté autorizado. */
+  repartir(id: string, partes: Parte[]) {
+    return this.cambiar(async () => {
+      await this.pendiente(id);
+      await this.anotarNecesidad(id, 'repartir', { partes });
+    });
+  }
+
+  /** Autoriza el reparto entero: crea un encargo por parte y empieza lo que no
+      espera a nadie. Lo demás sale solo cuando se acepta lo que necesita. */
+  autorizarNecesidad(id: string, partes: Parte[]) {
+    return this.cambiar(async () => {
+      const n = await this.pendiente(id);
+      const { persona } = (await this.estado())!;
+      this.comprobar(problemasReparto(partes, persona));
+      if (JSON.stringify(partes) !== JSON.stringify(n.partes)) await this.anotarNecesidad(id, 'repartir', { partes });
+      for (const p of partes) {
+        const t = trabajoDe({ ...n, partes }, p, persona);
+        this.comprobar(problemasTrabajo(t, persona));
+        await this.crearTrabajo(t, false);
+      }
+      await this.anotarNecesidad(id, 'autorizar', {});
+    });
+  }
+
+  /** Sigue sin una parte: cancela su encargo y deja pasar a quien la esperaba. */
+  omitirParte(id: string, parte: number, motivo: string) {
+    return this.cambiar(async () => {
+      if (!motivo.trim()) throw new Error('Di por qué no se hará.');
+      const e = (await this.estado())!;
+      const n = e.necesidades.find((x) => x.id === id);
+      const avance = n && estadoNecesidad(n, e.trabajos) === 'en_marcha' && avances(n, e.trabajos).find((a) => a.parte.n === parte && !a.terminada);
+      if (!avance) throw new Error('Esa parte ya no está pendiente.');
+      await this.cancelarAbierto(avance.trabajo, 'Se decidió no hacer esta parte.');
+      await this.anotarNecesidad(id, 'omitir', { parte, motivo: motivo.trim() });
+    });
+  }
+
+  cancelarNecesidad(id: string) {
+    return this.cambiar(async () => {
+      const e = (await this.estado())!;
+      const n = e.necesidades.find((x) => x.id === id);
+      if (!n || n.cerrada || n.cancelada) throw new Error('Ese mandato ya terminó.');
+      for (const { trabajo } of avances(n, e.trabajos)) await this.cancelarAbierto(trabajo, 'Se canceló el mandato.');
+      await this.anotarNecesidad(id, 'cancelar', {});
+    });
+  }
+
+  /** El cierre efectivo: todo entregado, con evidencia y con lo que se consiguió. */
+  cerrarNecesidad(id: string, nota: string) {
+    return this.cambiar(async () => {
+      const e = (await this.estado())!;
+      const n = e.necesidades.find((x) => x.id === id);
+      const falta = n ? faltaCerrar(n, e.trabajos) : 'Ese mandato no existe.';
+      if (falta) throw new Error(falta);
+      if (!nota.trim()) throw new Error('Di qué se consiguió.');
+      await this.anotarNecesidad(id, 'cerrar', { nota: nota.trim() });
+    });
+  }
+
+  private async pendiente(id: string): Promise<Necesidad> {
+    const e = (await this.estado())!;
+    const n = e.necesidades.find((x) => x.id === id);
+    if (!n || estadoNecesidad(n, e.trabajos) !== 'por_autorizar') throw new Error('Ese mandato ya no está por autorizar.');
+    return n;
+  }
+
+  private async cancelarAbierto(t: Trabajo | null, motivo: string) {
+    if (t && ['propuesto', 'activo', 'bloqueado'].includes(t.estado) && !t.pasos.some((p) => p.reabierta)) {
+      await this.pedir('select core.orq_cancelar($1, $2)', [t.id, motivo]);
+    }
+  }
+
+  private anotarNecesidad(id: string, accion: string, detalle: Record<string, unknown>) {
+    return this.pedir(`insert into core.eventos (actor, entidad, entidad_id, accion, detalle, cuando)
+      values (auth.uid()::text, 'necesidad', $1, $2, $3, clock_timestamp())`, [id, accion, JSON.stringify(detalle)]);
+  }
+
+  /** Da paso a las partes de un mandato autorizado que ya no esperan a nadie. */
+  private async liberar() {
+    const e = this.usuario ? await this.estado() : null;
+    if (!e || e.detenido) return;
+    for (const t of e.trabajos.filter((x) => x.estado === 'propuesto' && x.enMandato && !x.espera.length)) {
+      await this.darPermiso(t.id);
+      const usa = dependencias(t, e.trabajos).filter((d) => d.trabajo?.estado === 'completado').map((d) => codigo(d.trabajo!));
+      await this.anotar(t.id, 'liberar_parte', { usa });
+    }
   }
 
   /** Autoriza de antemano el trabajo interno que quepa en unos límites. */
@@ -332,8 +475,14 @@ export class Oficina {
 
   /** Anota lo que llegó de Notion. Solo lo que es distinto de lo último. Una
       revisión queda ligada a la versión que dice haber revisado; si no lo dice, a ninguna. */
-  recibir(respuestas: Record<string, string>) {
+  recibir(respuestas: Record<string, string>, senales: Record<string, string> = {}) {
     return this.cambiar(async () => {
+      for (const t of Object.keys(senales).length ? (await this.estado())!.trabajos : []) {
+        for (const p of t.pasos) {
+          const texto = senales[p.tarea];
+          if (texto && senalDe(t, p)?.detalle.texto !== texto) await this.anotar(t.id, 'senal', { tarea: p.tarea, agente: p.agente, texto });
+        }
+      }
       const ids = (await this.estado())!.trabajos.flatMap((t) => t.pasos.map((_, i) => [t.id, i] as const));
       for (const [id, i] of ids) {
         const t = (await this.estado())!.trabajos.find((x) => x.id === id)!;
@@ -461,6 +610,7 @@ export class Oficina {
       const guardada = this.copia;
       try {
         const resultado = await tarea();
+        await this.liberar();
         const copia = await this.base.volcar();
         await this.almacen.guardar(copia);
         this.copia = copia;

@@ -2,10 +2,13 @@
    ahí: sin encargos no hay tareas, ni actividad, ni agentes, y se cuenta cero. */
 import { DEPARTAMENTOS } from '../domain/departamentos';
 import { abierta } from '../domain/tareas';
-import type { Agente, Aprobacion, EstadoTarea, Evento, Indicador, Instantanea, Slug, Tarea } from '../domain/types';
+import type { Agente, Aprobacion, EstadoTarea, Evento, Indicador, Instantanea, Mandato, Slug, Tarea } from '../domain/types';
 import type { Estado, Paso, Trabajo } from '../manual/oficina';
 import { VERBO, decidePersona, esBloqueo, esperaCambios, esperaEntrega, porDecidir, situacion, suceso } from '../manual/trabajos';
+import { especialidad } from '../domain/especialidades';
+import { avances, codigoNecesidad, estadoNecesidad } from '../manual/necesidades';
 import { CONTRATO_DATOS } from './adaptador';
+import { crearFichas, especialidadesDe } from './fichas';
 
 const FUENTE = 'Encargos de la oficina';
 
@@ -40,6 +43,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
     responsable: p.agente,
     agenteId: idAgente(p.agente, t.departamento),
     vence: null,
+    especialidades: especialidadesDe(t),
     creada: t.creado,
   })));
 
@@ -57,7 +61,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
 
   const eventos: Evento[] = trabajos.flatMap((t) => t.historial.map((s, i) => ({
     id: `${t.id}:${i}`,
-    actor: s.accion === 'recibir' ? s.detalle.agente : estado!.persona,
+    actor: ['recibir', 'senal'].includes(s.accion) ? s.detalle.agente : estado!.persona,
     entidad: t.nombre,
     accion: `${suceso(s)}: ${t.nombre}`
       + (s.accion === 'iniciar' ? ` (${s.detalle.agente} ${VERBO[s.detalle.accion] ?? s.detalle.accion})` : ''),
@@ -80,6 +84,21 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
       estado: 'pendiente',
       creada: t.creado,
     }));
+
+  const mandatos = (estado?.necesidades ?? []).map((n): Mandato => {
+    const partes = avances(n, trabajos);
+    return {
+      id: n.id, codigo: codigoNecesidad(n), titulo: n.titulo, estado: estadoNecesidad(n, trabajos), creado: n.creada,
+      departamentos: [...new Set(n.partes.flatMap((p) => especialidad(p.especialidad)?.departamento ?? []))],
+      partes: partes.length, entregadas: partes.filter((a) => a.terminada).length,
+    };
+  });
+  for (const m of mandatos.filter((x) => ['por_autorizar', 'por_cerrar'].includes(x.estado))) {
+    aprobaciones.push({
+      id: m.id, tipo: m.estado === 'por_cerrar' ? 'Cerrar el mandato' : 'Autorizar el reparto', resumen: m.titulo,
+      solicitante: estado!.persona, departamento: m.departamentos[0] ?? 'lobby', estado: 'pendiente', creada: m.creado,
+    });
+  }
 
   const calculado = new Date().toISOString();
   const ind = (clave: string, etiqueta: string, valor: number, definicion: string, unidad?: string): Indicador =>
@@ -111,5 +130,7 @@ export function crearInstantanea(estado: Estado | null, donde: string): Instanta
     agentes: [...agentes.values()],
     tareas, eventos, indicadores, aprobaciones,
     oportunidades: [],
+    fichas: crearFichas(estado, tareas, eventos),
+    mandatos,
   };
 }

@@ -48,6 +48,8 @@ export interface Tarea {
   agenteId?: string;
   vence: string | null;          // ISO corto
   evidencia?: string;
+  /** Los ids de las especialidades que participan. */
+  especialidades?: string[];
   creada: string;
 }
 
@@ -96,6 +98,47 @@ export interface Oportunidad {
   responsable: string;
 }
 
+/** Lo que consta de una especialidad. `configurada` no es una sesión conectada. */
+export type EstadoFicha =
+  | 'configurada'      // nadie le ha encargado nada
+  | 'por_autorizar'    // propuesta, sin tu permiso todavía
+  | 'encargada'        // autorizada; nadie ha avisado de que la esté haciendo
+  | 'trabajando'       // su ejecutor escribió EN CURSO hace poco
+  | 'en_revision'
+  | 'espera_decision'
+  | 'bloqueada'
+  | 'entregada';
+
+export interface Ficha {
+  /** El id de la especialidad. */
+  id: string;
+  ejecutor: string;
+  /** De dónde sale el ejecutor: del encargo en curso o de la configuración. */
+  asignado: 'encargo' | 'configuracion';
+  estado: EstadoFicha;
+  /** El estado, dicho para una persona. */
+  motivo: string;
+  /** Cuándo pasó lo último, o nulo si nunca pasó nada. */
+  desde: string | null;
+  tareas: Tarea[];
+  historial: Evento[];
+  /** Lo que se aceptó, con su versión. */
+  resultados: { encargo: string; titulo: string; texto: string; version: number; cuando: string | null }[];
+  evidencias: { encargo: string; texto: string; enlaces: string[]; cuando: string }[];
+}
+
+/** Una necesidad de la empresa y cómo va. */
+export interface Mandato {
+  id: string;
+  codigo: string;
+  titulo: string;
+  estado: 'por_autorizar' | 'en_marcha' | 'por_cerrar' | 'cerrado' | 'cancelado';
+  departamentos: Slug[];
+  partes: number;
+  entregadas: number;
+  creado: string;
+}
+
 export interface EstadoConexion {
   conectado: boolean;
   detalle: string;
@@ -113,4 +156,7 @@ export interface Instantanea {
   indicadores: Record<string, Indicador[]>;   // por slug, más 'global'
   aprobaciones: Aprobacion[];
   oportunidades: Oportunidad[];
+  /** Una por especialidad, por id. */
+  fichas: Record<string, Ficha>;
+  mandatos: Mandato[];
 }

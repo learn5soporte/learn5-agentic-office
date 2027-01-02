@@ -55,9 +55,9 @@ export function ProveedorBandeja({ children }: { children: React.ReactNode }) {
         if (!conector || !elegida || !estado) return;
         setOcupada(true);
         cuando.current = Date.now();
-        const leido = await new Bandeja(conector, elegida, estado.persona).sincronizar(estado.trabajos, lineaMandato(estado));
+        const leido = await new Bandeja(conector, elegida, estado.persona).sincronizar(estado.trabajos, lineaMandato(estado), estado.necesidades);
         // Anotarlo avisa del cambio, y la vuelta siguiente actualiza el estado en Notion.
-        if (Object.keys(leido.respuestas).length) await oficina.recibir(leido.respuestas);
+        if (Object.keys({ ...leido.respuestas, ...leido.senales }).length) await oficina.recibir(leido.respuestas, leido.senales);
         // Solo hace algo si la persona activó un mandato y sigue vigente.
         await oficina.aplicarMandato();
         setUltima(leido);
