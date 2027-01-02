@@ -29,9 +29,13 @@ export function Lateral({ abierta: visible, cerrar }: { abierta: boolean; cerrar
       ))}
 
       <p className="grupo">Trabajo</p>
+      <NavLink to="/mandatos" onClick={cerrar} className={({ isActive }) => `nav-item${isActive ? ' activo' : ''}`}>
+        <span className="pt" aria-hidden="true" />
+        <span>Mandatos de trabajo</span>
+      </NavLink>
       <NavLink to="/trabajo" onClick={cerrar} className={({ isActive }) => `nav-item${isActive ? ' activo' : ''}`}>
         <span className="pt" aria-hidden="true" />
-        <span>ChatGPT y Claude</span>
+        <span>Encargos</span>
       </NavLink>
 
       <NavLink to="/agentes" onClick={cerrar} className={({ isActive }) => `nav-item${isActive ? ' activo' : ''}`}>

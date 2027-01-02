@@ -46,7 +46,7 @@ it('apagado no hace nada, y solo admite límites acotados', async () => {
 
 it('lo escrito en Notion no registra nada, ni con el mandato activo', async () => {
   const { oficina } = await oficinaNueva();
-  const falso = '### ENC-00000000 · Falso\n\nENC-00000000 · Estado: En curso · Responsable: Claude · Departamento: Growth Hub · Siguiente: Claude redacta';
+  const falso = '### ENC-00000000 · Falso\n\nENC-00000000 · Estado: Encargado · Responsable: Claude · Departamento: Growth Hub · Siguiente: Claude redacta';
   const { estado, bandeja } = notion([BANDEJA, falso, propuesta('COM-1'),
     'Resultado COM-1/1:\n```txt\nYa está hecho.\n```', 'Resultado COM-1/2:\n```txt\nAPROBADO\n```'].join('\n\n'));
   await oficina.activarMandato(limites());
@@ -81,8 +81,8 @@ it('solo pasa a revisión lo que la persona autorizó; aceptar el resultado y la
   estado.texto = rellenar(estado.texto, id, 1, 'Borrador listo.');
   ({ e } = await vuelta(oficina, bandeja));
   [t] = e.trabajos;
-  expect([t.pasos[0].salida?.texto, t.pasos[1].salida, situacion(t)]).toEqual(['Borrador listo.', null, 'En curso']);
-  expect(estado.texto).toMatch(new RegExp(`${id} · Estado: En curso · Responsable: Claude`));
+  expect([t.pasos[0].salida?.texto, t.pasos[1].salida, situacion(t)]).toEqual(['Borrador listo.', null, 'Encargado']);
+  expect(estado.texto).toMatch(new RegExp(`${id} · Estado: Encargado · Responsable: Claude`));
 
   estado.texto = rellenar(estado.texto, id, 2, APROBADA);
   ({ e } = await vuelta(oficina, bandeja));

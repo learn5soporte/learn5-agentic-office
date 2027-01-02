@@ -1,46 +1,51 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDatos } from '../data/provider';
 import { DEPTOS_SIN_LOBBY } from '../domain/departamentos';
-import { rolesDe, tareasDeRol } from '../domain/roles';
-import { abierta } from '../domain/tareas';
-import { Users, ArrowRight } from 'lucide-react';
+import { ESTADO_FICHA } from '../domain/estados';
+import { rolesDe } from '../domain/roles';
+import type { EstadoFicha } from '../domain/types';
+import { TarjetaEspecialidad } from '../components/EquiposOficina';
+
+const ESTADOS = Object.keys(ESTADO_FICHA) as EstadoFicha[];
 
 export function Agentes() {
-  const { datos } = useDatos();
+  const { datos, cargando } = useDatos();
   const [params, setParams] = useSearchParams();
-  const filtro = params.get('departamento') ?? '';
-  const departamentos = DEPTOS_SIN_LOBBY.filter(d => !filtro || d.slug === filtro);
-  return <div className="pila">
-    <header className="dep-cab" style={{ ['--c' as any]: 'var(--tech)' }}>
-      <div><h1>Agentes IA</h1><p>Especialidades de la oficina y encargos reales por área.</p></div>
-    </header>
-    <section className="tarjeta" aria-label="Filtrar especialidades">
-      <div className="titulo-seccion"><h2>Equipo operativo</h2></div>
-      <p className="ayuda">Cada especialidad es un rol asignable a ChatGPT o Claude; no es una sesión autónoma. Los conteos proceden de encargos guardados, no de avatares.</p>
-      <label htmlFor="filtro-roles">Área</label>
-      <select id="filtro-roles" value={filtro} onChange={e => setParams(e.target.value ? {departamento:e.target.value} : {})}>
-        <option value="">Todas las áreas</option>
-        {DEPTOS_SIN_LOBBY.map(d => <option key={d.slug} value={d.slug}>{d.nombre}</option>)}
-      </select>
-    </section>
-    {departamentos.map(d => <section className="pila-corta" key={d.slug} style={{ ['--c' as any]: d.color }}>
-      <div className="titulo-seccion"><h2>{d.nombre}</h2><Link to={'/departments/'+d.slug}>Abrir área</Link></div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,230px),1fr))',gap:12}}>
-        {rolesDe(d.slug).map(rol => {
-          const tareas = tareasDeRol(rol,datos?.tareas ?? []);
-          const pendientes = tareas.filter(abierta);
-          return <article className="tarjeta pila-corta" key={rol.id}>
-            <div style={{display:'flex',alignItems:'center',gap:8,color:d.color}}>
-              <Users size={19} aria-hidden="true"/><b>{rol.nombre}</b>
-            </div>
-            <p className="ayuda">{rol.entregable}</p>
-            <p className="ayuda">{!datos?.conexion.conectado ? 'Sin datos de encargos' : pendientes.length ? pendientes.length+' encargos abiertos' : 'Sin encargos abiertos'}</p>
-            {pendientes.length>0 && <ul>{pendientes.map(t => <li key={t.id}>{t.titulo} · {t.responsable}</li>)}</ul>}
-            <Link className="boton" to={'/trabajo?departamento='+d.slug+'&rol='+rol.id}>Asignar encargo <ArrowRight size={15} aria-hidden="true"/></Link>
-          </article>;
-        })}
-      </div>
-    </section>)}
-    {!departamentos.length && <p className="aviso">Área desconocida. <Link to="/agentes">Ver todas las áreas</Link>.</p>}
-  </div>;
+  const area = params.get('departamento') ?? '';
+  const estado = params.get('estado') ?? '';
+  const poner = (clave: string, valor: string) => setParams((p) => { if (valor) p.set(clave, valor); else p.delete(clave); return p; });
+  if (!datos) return cargando ? <p className="aviso" role="status">Abriendo la oficina…</p> : null;
+
+  const grupos = DEPTOS_SIN_LOBBY.filter((d) => !area || d.slug === area)
+    .map((d) => ({ d, roles: rolesDe(d.slug).filter((r) => !estado || datos.fichas[r.id].estado === estado) }))
+    .filter((g) => g.roles.length);
+  const activas = Object.values(datos.fichas).filter((f) => f.estado !== 'configurada').length;
+
+  return (
+    <div className="pila">
+      <section className="tarjeta" aria-label="Filtrar especialidades">
+        <div className="titulo-seccion"><h1 style={{ fontSize: 22 }}>Agentes IA</h1><p>{Object.keys(datos.fichas).length} especialidades · {activas === 0 ? 'ninguna con encargos' : `${activas} con encargos`}</p></div>
+        <p className="vacio-txt" style={{ marginBottom: 14 }}>Cada una es una especialidad configurada que ejecuta ChatGPT, Claude o una persona. Ninguna es una sesión de IA conectada: su estado sale de los encargos guardados.</p>
+        <div className="en-fila">
+          <div className="campo"><label htmlFor="filtro-roles">Área</label>
+            <select id="filtro-roles" value={area} onChange={(e) => poner('departamento', e.target.value)}>
+              <option value="">Todas las áreas</option>
+              {DEPTOS_SIN_LOBBY.map((d) => <option key={d.slug} value={d.slug}>{d.nombre}</option>)}
+            </select></div>
+          <div className="campo"><label htmlFor="filtro-estado">Estado</label>
+            <select id="filtro-estado" value={estado} onChange={(e) => poner('estado', e.target.value)}>
+              <option value="">Todos los estados</option>
+              {ESTADOS.map((e) => <option key={e} value={e}>{ESTADO_FICHA[e].nombre}</option>)}
+            </select></div>
+        </div>
+      </section>
+      {grupos.map(({ d, roles }) => (
+        <section className="pila-corta" key={d.slug}>
+          <div className="titulo-seccion" style={{ marginBottom: 0 }}><h2>{d.nombre}</h2><p><Link to={`/departments/${d.slug}`}>Entrar en su espacio</Link></p></div>
+          <div className="hq-teams">{roles.map((r) => <TarjetaEspecialidad key={r.id} rol={r} ficha={datos.fichas[r.id]} />)}</div>
+        </section>
+      ))}
+      {!grupos.length && <p className="aviso">Ninguna especialidad cumple ese filtro. <Link to="/agentes">Ver todas</Link>.</p>}
+    </div>
+  );
 }

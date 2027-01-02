@@ -4,7 +4,7 @@ import type { Instantanea, Modo, Tarea, EstadoTarea } from '../domain/types';
    existir o cambia de significado, de MENOR cuando se añade algo opcional.
    Todo cliente externo (la oficina, ChatGPT, otro agente) debe poder leerla
    antes de interpretar una instantánea. */
-export const CONTRATO_DATOS = '1.1.0';
+export const CONTRATO_DATOS = '1.2.0';
 
 /** Identificador único, estable y sin colisiones entre clientes. */
 export function nuevoId(prefijo: string): string {

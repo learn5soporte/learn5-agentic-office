@@ -1,55 +1,55 @@
-/* ESCENA · capas independientes sobre el mismo encuadre 1536×1024 */
+/* ESCENA · capas independientes sobre el mismo encuadre 3:2 */
 .escena { display: grid; gap: var(--s2); }
 .lienzo {
-  position: relative; aspect-ratio: 1536 / 1024; width: 100%;
-  border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line);
-  box-shadow: var(--shadow-lg); background: #EAF9FF;
+  position: relative; aspect-ratio: 3 / 2; width: 100%; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line);
+  background: radial-gradient(ellipse 62% 58% at 50% 50%, #fff, #E6F3F9 78%, #DCEDF5);
 }
-.capa { position: absolute; inset: 0; }
+.capa { position: absolute; inset: 0; width: 100%; height: 100%; }
 .capa-arte picture, .capa-arte img { width: 100%; height: 100%; display: block; }
-.capa-arte img { object-fit: contain; }
-.capa-rotulos, .capa-personajes { pointer-events: none; }
+.capa-rotulos, .capa-personajes, .capa-trazas, .capa-suelos { pointer-events: none; }
 
-/* ---------- trazas de luz ---------- */
-.capa-trazas { width: 100%; height: 100%; pointer-events: none; }
-.traza path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.traza .halo { stroke: var(--turquoise); stroke-width: 12; opacity: 0; }
-.traza .hilo { stroke: #7FE3EF; stroke-width: 3; opacity: .55; }
-.traza .pulso { stroke: #fff; stroke-width: 4; stroke-dasharray: 5 95; opacity: 0; }
-.traza:not(.reposo) .halo { opacity: .34; }
-.traza:not(.reposo) .hilo { stroke: var(--turquoise); stroke-width: 5; opacity: 1; }
-.animada .traza.curso .pulso { opacity: .95; animation: fluir 3.6s linear infinite; }
-@keyframes fluir { from { stroke-dashoffset: 5; } to { stroke-dashoffset: -95; } }
+/* ---------- suelos y trazas de luz ---------- */
+.suelo { fill: var(--c); fill-opacity: 0; stroke: transparent; stroke-width: 3; stroke-linejoin: round; transition: fill-opacity .18s ease, stroke .18s ease; }
+.suelo:not(.reposo) { fill-opacity: .16; stroke: color-mix(in srgb, var(--c) 55%, transparent); stroke-width: 2; }
+.suelo.activo { fill-opacity: .24; stroke: var(--c); stroke-width: 3; }
+.traza path { fill: none; stroke-linecap: round; }
+.traza .hilo { stroke: var(--turquoise); stroke-width: 4; opacity: 0; }
+.traza .pulso { stroke: #fff; stroke-width: 3; stroke-dasharray: 6 26; opacity: 0; }
+.traza:not(.reposo) .hilo { opacity: 1; }
+.animada .traza.viva .pulso { opacity: 1; animation: fluir 1.4s linear infinite; }
+@keyframes fluir { to { stroke-dashoffset: -32; } }
 
-/* ---------- núcleo ---------- */
-.nucleo {
-  position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1; border-radius: 50%;
-  display: grid; place-items: center; text-decoration: none; color: var(--midnight);
-  background: radial-gradient(circle, rgba(255, 255, 255, .92) 60%, rgba(234, 249, 255, .62));
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .95), 0 14px 38px rgba(0, 45, 90, .32), 0 0 46px rgba(0, 199, 229, .42);
-  transition: transform .2s ease, box-shadow .2s ease;
+/* ---------- atrio ---------- */
+.nucleo { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; display: grid; place-items: center; text-decoration: none; color: var(--midnight); }
+.nucleo::before {
+  content: ''; position: absolute; inset: 11%; border-radius: 50%; background: radial-gradient(ellipse, #fff 45%, rgba(255, 255, 255, .55));
+  box-shadow: 0 0 26px rgba(0, 188, 210, .25); transition: box-shadow .2s ease;
 }
-.nucleo:hover, .nucleo:focus-visible {
-  transform: translate(-50%, -50%) scale(1.035); border-radius: 50%;
-  box-shadow: 0 0 0 1px #fff, 0 18px 46px rgba(0, 45, 90, .36), 0 0 70px rgba(0, 199, 229, .75);
-}
-.nucleo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.nucleo .tramo { fill: none; stroke: #C5DEEC; stroke-width: 7; stroke-linecap: round; }
-.nucleo .tramo:not(.reposo) { stroke: var(--c); stroke-width: 10; }
-.nucleo .graduado { fill: none; stroke: var(--turquoise); stroke-width: 2.5; stroke-dasharray: .8 5.4; opacity: .75; transform-origin: 100px 100px; }
-.animada .nucleo.activo .graduado { animation: girar 60s linear infinite; }
-@keyframes girar { to { transform: rotate(360deg); } }
-.nucleo .lente { position: relative; width: 70%; display: grid; justify-items: center; gap: 7%; text-align: center; }
-.nucleo img { width: 92%; height: auto; display: block; }
-.nucleo .cuenta { margin-top: 7px; font-size: 11px; font-weight: 700; line-height: 1.25; color: var(--turquoise-ink); }
+.nucleo:hover::before { box-shadow: 0 0 0 2px var(--turquoise), 0 0 40px rgba(0, 188, 210, .55); }
+.nucleo:focus-visible { outline: 3px solid var(--turquoise-ink); outline-offset: 2px; border-radius: 50%; }
+.nucleo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.nucleo .tramo { fill: none; stroke: #C5DEEC; stroke-width: 6; stroke-linecap: round; }
+.nucleo .tramo:not(.reposo) { stroke: var(--c); stroke-width: 9; }
+.nucleo .lente { position: relative; width: 56%; display: grid; justify-items: center; text-align: center; }
+.nucleo img { width: 100%; height: auto; display: block; }
+.nucleo .cuenta { margin-top: 3px; font-size: 11px; font-weight: 700; line-height: 1.2; color: var(--turquoise-ink); white-space: nowrap; }
 
-/* ---------- rótulos flotantes ---------- */
+/* ---------- personajes ---------- */
+.personaje { position: absolute; display: block; transform: translate(-50%, var(--sube)); transition: opacity .18s ease; }
+.capa-personajes .personaje.aparte { opacity: .45; }
+.capa-personajes .marca-estado { width: 18px; height: 18px; }
+.capa-personajes .marca-estado svg { width: 10px; height: 10px; }
+
+/* ---------- zonas pulsables ---------- */
+.capa-hotspots { pointer-events: none; }
+.capa-hotspots .sala { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; }
+.capa-hotspots .sala:focus-visible { outline: none; }
+
+/* ---------- rótulos ---------- */
+/* el ancho máximo evita que un nombre largo se salga del encuadre */
 .rotulo-flot {
-  position: absolute; display: inline-flex; align-items: center; gap: 7px;
-  padding: 3px 10px 3px 3px; border-radius: 11px; max-width: 28%;
-  background: rgba(255, 255, 255, .95);
-  box-shadow: 0 1px 3px rgba(0, 45, 90, .18), 0 8px 20px rgba(0, 45, 90, .16);
-  transition: box-shadow .18s ease, opacity .18s ease;
+  position: absolute; max-width: 24%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 7px; padding: 3px 11px 3px 3px; border-radius: 11px;
+  background: rgba(255, 255, 255, .96); box-shadow: 0 1px 3px rgba(0, 45, 90, .16), 0 8px 20px rgba(0, 45, 90, .14); transition: box-shadow .18s ease, opacity .18s ease;
 }
 .rotulo-flot .ico { flex: none; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; background: var(--c); color: #fff; }
 .rotulo-flot .txt { min-width: 0; }
@@ -66,48 +66,18 @@
 .lienzo.con-foco .rotulo-flot { opacity: .55; }
 .lienzo.con-foco .rotulo-flot.activo { opacity: 1; box-shadow: 0 0 0 2px var(--c), 0 12px 28px rgba(0, 45, 90, .26); }
 
-/* ---------- personajes ---------- */
-.persona { position: absolute; transform: translate(-50%, -100%); transform-origin: bottom center; }
-.persona img { width: 100%; height: 100%; object-fit: contain; display: block;
-  filter: drop-shadow(0 4px 6px rgba(0, 45, 90, .32)); }
-/* indicador de estado sobre la cabeza: discreto, el color del estado manda */
-.persona .indicador {
-  position: absolute; top: -9%; left: 50%; transform: translateX(-50%);
-  width: 26%; aspect-ratio: 1; border-radius: 50%;
-  background: var(--slate); border: 2px solid #fff;
-  box-shadow: 0 1px 3px rgba(0, 45, 90, .4);
-  min-width: 7px; min-height: 7px;
+/* ---------- sala de un departamento ---------- */
+.sala-dep { position: relative; width: 100%; }
+.sala-dep .fondo { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pulsable { text-decoration: none; border-radius: 12px; }
+.pulsable .placa {
+  position: absolute; left: 50%; top: 93%; transform: translateX(-50%); padding: 3px 9px; border-radius: 9px; width: max-content; max-width: 108px; text-align: center; line-height: 1.25; text-wrap: balance;
+  font-size: 11.5px; font-weight: 700; color: var(--midnight); background: rgba(255, 255, 255, .95); box-shadow: 0 1px 3px rgba(0, 45, 90, .2), 0 6px 14px rgba(0, 45, 90, .12);
 }
-.persona.working .indicador { background: var(--ok); }
-.persona.assigned .indicador { background: var(--turquoise); }
-.persona.waiting_approval .indicador { background: var(--warn); }
-.persona.error .indicador { background: var(--alert); }
-.persona.idle .indicador, .persona.unknown .indicador { background: #CBD5E1; }
-.persona.idle { opacity: .88; }
-.persona.unknown { opacity: .7; }
-
-/* animaciones discretas, solo donde el estado lo justifica */
-.persona.animada.working { animation: respirar 3.4s ease-in-out infinite; }
-@keyframes respirar {
-  0%, 100% { transform: translate(-50%, -100%) scale(1); }
-  50%      { transform: translate(-50%, -101.4%) scale(1.012); }
-}
-.persona.animada.waiting_approval .indicador { animation: espera 2.6s ease-in-out infinite; }
-@keyframes espera { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-.persona.animada.error .indicador { animation: aviso 1.8s steps(1, end) infinite; }
-@keyframes aviso { 0%, 60% { opacity: 1; } 61%, 100% { opacity: .35; } }
-
-/* ---------- hotspots ---------- */
-.capa-hotspots .sala {
-  position: absolute; cursor: pointer; padding: 0;
-  background: transparent; border: 2px solid transparent; border-radius: 14px;
-  transition: background .16s ease, border-color .16s ease;
-}
-/* una sala con encargos se ilumina desde el suelo con su color */
-.capa-hotspots .sala:not(.reposo) { background: linear-gradient(0deg, color-mix(in srgb, var(--c) 38%, transparent), transparent 46%) no-repeat padding-box; }
-.capa-hotspots .sala:hover, .capa-hotspots .sala:focus-visible {
-  background: rgba(255, 255, 255, .16); border-color: #fff; outline: 3px solid var(--c); outline-offset: 0; border-radius: 14px;
-}
+.pulsable:hover, .pulsable:focus-visible { z-index: 5; }
+.pulsable:focus-visible { outline: 3px solid var(--c); outline-offset: -4px; }
+.pulsable:hover .placa, .pulsable:focus-visible .placa { background: var(--c); color: #fff; }
+.leyenda { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--slate); max-width: 92ch; }
 
 /* ---------- actividad por departamento ---------- */
 .lista-salas { list-style: none; margin: var(--s2) 0 0; padding: 0; display: grid; gap: var(--s2); grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -121,6 +91,9 @@
 .lista-salas .t b, .lista-salas .t small { display: block; line-height: 1.3; }
 .lista-salas .t b { font-size: 13px; font-weight: 700; }
 .lista-salas .t small { font-size: 11.5px; color: var(--slate); }
+.lista-salas .caras { grid-column: 1 / -1; display: flex; }
+.lista-salas .caras .retrato + .retrato { margin-left: -7px; }
+.lista-salas .caras .retrato { box-shadow: 0 0 0 2px #fff; }
 .lista-salas .c { min-width: 22px; padding: 2px 7px; border-radius: 999px; text-align: center; background: var(--c); color: #fff; font-size: 11.5px; font-weight: 700; }
 .lista-salas .s { grid-column: 1 / -1; padding-top: 9px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.4; color: var(--slate); }
 .lista-salas .s b { display: block; font-weight: 600; }
@@ -129,27 +102,29 @@
 .lista-salas .espera .s b { color: var(--warn); }
 .lista-salas .alerta .s b { color: var(--alert); }
 
-@media (max-width: 1320px) { .lista-salas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1320px) { .lista-salas { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); } }
 @media (max-width: 1100px) {
   .rotulo-flot .txt b { font-size: 11px; }
   .rotulo-flot .txt i { display: none; }
-  .nucleo .cuenta { font-size: 9.5px; margin-top: 3px; }
+  .nucleo .cuenta { font-size: 9.5px; margin-top: 1px; }
+  .pulsable .placa { max-width: 88px; font-size: 10px; padding: 2px 5px; }
 }
 @media (max-width: 680px) {
-  /* en móvil el rótulo se reduce a icono y cifra; la lista de abajo da los nombres */
+  /* en móvil la sede sale hasta los bordes y el rótulo se queda en icono y
+     cifra: los nombres están en la lista de debajo */
+  .lienzo { margin: 0 -10px; width: auto; border-radius: 0; border-inline: 0; }
   .rotulo-flot .txt { display: none; }
-  .rotulo-flot { max-width: none; padding: 2px; gap: 3px; border-radius: 9px; }
+  .rotulo-flot { padding: 2px; gap: 3px; border-radius: 9px; }
   .rotulo-flot .ico { width: 20px; height: 20px; border-radius: 7px; }
   .rotulo-flot .ico svg { width: 12px; height: 12px; }
   .rotulo-flot em.n { min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
-  .nucleo { width: 21.5% !important; }
   .nucleo .cuenta { display: none; }
-  .persona .indicador { border-width: 1.5px; }
+  .capa-personajes .marca-estado { width: 10px; height: 10px; box-shadow: 0 0 0 1.5px #fff; }
+  .capa-personajes .marca-estado svg { display: none; }
+  .figura .aro { box-shadow: 0 0 0 1.5px var(--t); }
+  .pulsable .placa { display: none; }
+  .sala-dep .marca-estado { width: 16px; height: 16px; }
+  .sala-dep .marca-estado svg { width: 9px; height: 9px; }
 }
-@media (max-width: 420px) { .lista-salas .ico { width: 30px; height: 30px; } .lista-salas button { padding: 10px; gap: 8px; } }
-@media (prefers-reduced-motion: reduce) {
-  .rotulo-flot, .nucleo, .capa-hotspots .sala { transition: none; }
-}
-body.movimiento-reducido .rotulo-flot, body.movimiento-reducido .nucleo,
-body.movimiento-reducido .capa-hotspots .sala { transition: none; }
-body.movimiento-reducido .persona, body.movimiento-reducido .persona .indicador { animation: none; }
+@media (prefers-reduced-motion: reduce) { .rotulo-flot, .suelo, .personaje { transition: none; } }
+body.movimiento-reducido .rotulo-flot, body.movimiento-reducido .suelo, body.movimiento-reducido .personaje { transition: none; }

@@ -76,7 +76,7 @@ it('el resto de la oficina refleja los encargos reales, y se encarga desde cada 
   fireEvent.click(screen.getByRole('link', { name: /Growth Hub/ }));
   expect(await screen.findByText('Tomó:', { exact: false })).toHaveTextContent('Lista de prospectos');
   expect(document.querySelector('[aria-label="En curso: 1 tareas"]')).toBeInTheDocument();
-  expect(screen.getByText('Tarea empezada: Lista de prospectos (ChatGPT redacta)')).toBeInTheDocument();
+  expect(screen.getAllByText('Tarea empezada: Lista de prospectos (ChatGPT redacta)')).not.toHaveLength(0);
   fireEvent.click(screen.getByRole('link', { name: /Finance Center/ }));
   await screen.findByRole('heading', { name: 'Finance Center' });
   expect(document.querySelector('.contenido .kpi .v')).toHaveTextContent('0');

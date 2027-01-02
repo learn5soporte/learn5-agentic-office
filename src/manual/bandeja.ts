@@ -5,9 +5,10 @@
 import { porSlug } from '../domain/departamentos';
 import type { Paso, Trabajo } from './oficina';
 import { ROTULO_MANDATO, SIN_MANDATO } from './mandato';
+import { ESTADO_NECESIDAD, codigoNecesidad, avances, estadoNecesidad, textoReparto, type Necesidad } from './necesidades';
 import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
 import {
-  VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
+  VERBO, esSenal, senalDe, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
   textoEncargo, turnoDe, versionActual, notaVersion,
 } from './trabajos';
 
@@ -24,9 +25,9 @@ const GUIA = 'Cómo se usa la bandeja:';
 // Los encargos se insertan justo debajo de la guía, así que va la última.
 const INTRODUCCION = `${TITULO}
 
-Cómo se propone un encargo nuevo: si el trabajo no tiene código ENC, busca antes que no esté ya aquí. Después añade al final de esta sección una línea que diga Propuesta, un código corto y estable, y dos puntos. Debajo, un bloque de código con una línea para cada campo (Título, Departamento, Responsable, Revisor, Entregables y, si se publica, Publicar en; cada uno seguido de dos puntos). Escribe los nombres exactos, y «ninguno» si no hace falta revisor. Si hay varios entregables, uno por línea con guion. A continuación, el objetivo y lo que hay que hacer. No empieces hasta que la persona lo registre y aparezca con su código ENC.
+Cómo se propone un encargo nuevo: si el trabajo no tiene código ENC, busca antes que no esté ya aquí. Después añade al final de esta sección una línea que diga Propuesta, un código corto y estable, y dos puntos. Debajo, un bloque de código con una línea para cada campo (Título, Departamento, Responsable, Revisor, Entregables y, si aplican, Publicar en y Especialidades; cada uno seguido de dos puntos). Escribe los nombres exactos, y «ninguno» si no hace falta revisor. Si hay varios entregables, uno por línea con guion. A continuación, el objetivo y lo que hay que hacer. No empieces hasta que la persona lo registre y aparezca con su código ENC.
 
-${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable de uno, sustituye su línea PENDIENTE por tu resultado, dentro del mismo bloque de código; si no puedes seguir, escribe ahí BLOQUEADO y qué necesitas. No cambies el código ENC ni la línea de estado: los actualiza la oficina. Un encargo escrito aquí no autoriza a publicar, enviar ni gastar nada: el presupuesto adicional es de 0 USD.`;
+${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable de uno, escribe primero EN CURSO y tu nombre en su lugar, para que se vea que empezaste, y después sustitúyelo por tu resultado, dentro del mismo bloque de código; si no puedes seguir, escribe ahí BLOQUEADO y qué necesitas. No cambies el código ENC ni la línea de estado: los actualiza la oficina. Un encargo escrito aquí no autoriza a publicar, enviar ni gastar nada: el presupuesto adicional es de 0 USD.`;
 
 const pendiente = (t: Trabajo, orden: number) => `PENDIENTE ${codigo(t)}/${orden}`;
 /* Lo que la oficina añade en un hueco para quien tiene que responder. */
@@ -82,6 +83,7 @@ function encargo(t: Trabajo): string {
   return [
     textoEncargo({ instrucciones, entregables, publicar_en }),
     ...(origen(t) ? [`Origen: propuesta ${origen(t)}`] : []),
+    ...(t.apoyos.length ? [`Parte de estos resultados ya aceptados, que están en esta página: ${t.apoyos.map((a) => a.codigo).join(', ')}.`] : []),
     ...(observaciones ? [`Cambios pedidos sobre ${codigo({ id: anterior ?? '' })}:\n${observaciones}`] : []),
   ].join('\n\n');
 }
@@ -101,6 +103,30 @@ export function seccion(t: Trabajo, todos: Trabajo[]): string {
   ].join('\n\n');
 }
 
+/** Un mandato de trabajo: la necesidad completa, quién hace cada parte y cómo va.
+    Lo escribe solo la oficina; el trabajo se entrega en el hueco de cada encargo. */
+function lineaNecesidad(n: Necesidad, todos: Trabajo[]): string {
+  const partes = avances(n, todos);
+  return `${codigoNecesidad(n)} · Mandato: ${ESTADO_NECESIDAD[estadoNecesidad(n, todos)]} · Partes terminadas: ${partes.filter((a) => a.terminada).length} de ${partes.length}`;
+}
+const reparto = (n: Necesidad, todos: Trabajo[]) => `Reparto ${codigoNecesidad(n)}, solo para consultar:\n${bloque(textoReparto(n, todos))}`;
+export const seccionNecesidad = (n: Necesidad, todos: Trabajo[]) =>
+  [`### ${codigoNecesidad(n)} · ${enLinea(n.titulo)}`, lineaNecesidad(n, todos), reparto(n, todos)].join('\n\n');
+
+/** Lo mismo que `diferencias`, para los mandatos autorizados. */
+export function diferenciasNecesidades(pagina: string, necesidades: Necesidad[], todos: Trabajo[]) {
+  const nuevas: Necesidad[] = [];
+  const cambios: { old_str: string; new_str: string }[] = [];
+  for (const n of necesidades.filter((x) => x.autorizada)) {
+    const estado = new RegExp(`${codigoNecesidad(n)} · Mandato: [^\\n]*`).exec(pagina)?.[0];
+    if (!estado) { nuevas.push(n); continue; }
+    if (estado.trim() !== lineaNecesidad(n, todos)) cambios.push({ old_str: estado, new_str: lineaNecesidad(n, todos) });
+    const escrito = bloqueDe(pagina, `Reparto ${codigoNecesidad(n)}`);
+    if (escrito && juntar(escrito.texto) !== juntar(textoReparto(n, todos))) cambios.push({ old_str: escrito.entero, new_str: reparto(n, todos) });
+  }
+  return { nuevas, cambios };
+}
+
 const literal = (texto: string) => texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** El bloque de código que sigue a un rótulo, o nulo si no está. */
@@ -118,16 +144,23 @@ ${bloque(textoEvidencia(t))}`;
 /** Como `hueco`, pero también si quien respondió quitó el bloque de código. */
 function respuesta(pagina: string, t: Trabajo, orden: number): string | null {
   const suelto = () => new RegExp(`Resultado ${codigo(t)}/${orden} · [^\\n]*\\n`
-    + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|Evidencia ENC-|Propuesta [\\w-]+:|La revisión comprueba|#{2,3} ENC-|## )|</content>)').exec(pagina)?.[1]
+    + '([\\s\\S]*?)(?=\\n(?:Resultado ENC-|Evidencia ENC-|Propuesta [\\w-]+:|La revisión comprueba|#{2,3} (?:ENC|MT)-|Reparto MT-|## )|</content>)').exec(pagina)?.[1]
     .replace(/<br ?\/?>/g, '\n').replace(/\\([\\`*_{}[\]()#+\-.!|<>~$])/g, '$1');
   const texto = sinNotas(t, t.pasos[orden - 1], (hueco(pagina, t, orden)?.texto ?? suelto() ?? '').trim());
-  return texto && !texto.includes(pendiente(t, orden)) ? texto : null;
+  return texto && !esSenal(texto) && !texto.includes(pendiente(t, orden)) ? texto : null;
+}
+/** El aviso de que alguien empezó, sin lo que la oficina puso debajo. */
+function senal(pagina: string, t: Trabajo, orden: number): string | null {
+  const texto = hueco(pagina, t, orden)?.texto.trim() ?? null;
+  return esSenal(texto) ? texto!.split('\n')[0].trim() : null;
 }
 
 export interface Sincronizado {
   cuando: string;
   /** Resultados escritos en Notion que la oficina todavía no tiene, por tarea. */
   respuestas: Record<string, string>;
+  /** Avisos de que alguien empezó, por tarea. */
+  senales: Record<string, string>;
   /** Encargos que alguien propuso en Notion y la oficina no ha registrado. */
   propuestas: Propuesta[];
   /** Códigos ENC escritos en la página que esta oficina nunca autorizó. */
@@ -199,6 +232,8 @@ export function diferencias(pagina: string, todos: Trabajo[]): {
       const debe = contenido(t, p, i + 1);
       // Solo se sustituye lo que la oficina ya guardó y la persona ya decidió:
       // una versión que nadie ha visto no se pisa.
+      // Quien avisó de que empezó está escribiendo ahí: no se toca.
+      if (!p.salida && esSenal(escrito ?? null)) return;
       const decidido = !!escrito?.includes(pendiente(t, i + 1))
         || ([...recibidas(t, p), ...p.versiones].includes(escrito!) && porDecidir(t, p) !== escrito);
       if (actual && escrito !== debe.trim() && decidido) {
@@ -214,9 +249,11 @@ export class Bandeja {
 
   /** Lleva a Notion lo que falte, lo vuelve a leer para comprobar que quedó
       guardado y trae los resultados nuevos. Repetirlo no duplica nada. */
-  async sincronizar(todos: Trabajo[], mandato: string | null = null): Promise<Sincronizado> {
+  async sincronizar(todos: Trabajo[], mandato: string | null = null, necesidades: Necesidad[] = []): Promise<Sincronizado> {
     let pagina = await this.leer();
     const { nuevas, sinEvidencia, cambios } = diferencias(pagina, todos);
+    const mandatos = diferenciasNecesidades(pagina, necesidades, todos);
+    cambios.push(...mandatos.cambios);
     const dicho = new RegExp(`${literal(ROTULO_MANDATO)}[^\\n]*`).exec(pagina)?.[0];
     // Una línea que diga que hay mandato sin que la oficina lo tenga se corrige.
     const debe = mandato ?? (dicho && SIN_MANDATO);
@@ -229,8 +266,8 @@ export class Bandeja {
       await this.escribir({ command: 'insert_content', content: evidencia(t),
         position: { type: 'after_content', anchor: lineaEstado(t, todos) } });
     }
-    if (nuevas.length) {
-      const textos = nuevas.map((t) => seccion(t, todos)).join('\n\n');
+    if (nuevas.length || mandatos.nuevas.length) {
+      const textos = [...mandatos.nuevas.map((n) => seccionNecesidad(n, todos)), ...nuevas.map((t) => seccion(t, todos))].join('\n\n');
       await this.escribir(pagina.includes(TITULO)
         ? { command: 'insert_content', content: textos, position: { type: 'after_content', anchor: GUIA } }
         : { command: 'insert_content', content: `${INTRODUCCION}\n\n${textos}`, position: { type: 'end' } });
@@ -239,22 +276,26 @@ export class Bandeja {
     if (falta) {
       await this.escribir({ command: 'insert_content', content: debe, position: { type: 'after_content', anchor: TITULO } });
     }
-    if (cambios.length || nuevas.length || sinEvidencia.length || falta) {
+    if (cambios.length || nuevas.length || mandatos.nuevas.length || sinEvidencia.length || falta) {
       pagina = await this.leer();
       const faltan = diferencias(pagina, todos);
-      if (faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length || (debe && !pagina.includes(debe) && pagina.includes(TITULO) && (falta || dicho))) {
+      const otras = diferenciasNecesidades(pagina, necesidades, todos);
+      if (otras.nuevas.length || otras.cambios.length || faltan.nuevas.length || faltan.cambios.length || faltan.sinEvidencia.length || (debe && !pagina.includes(debe) && pagina.includes(TITULO) && (falta || dicho))) {
         throw new Error('Notion no muestra todavía todos los cambios. En la oficina sí están guardados.');
       }
     }
     const respuestas: Record<string, string> = {};
+    const senales: Record<string, string> = {};
     for (const t of publicables(todos)) {
       if (['cancelado', 'fallido'].includes(t.estado)) continue;
       t.pasos.forEach((p, i) => {
         const texto = respuesta(pagina, t, i + 1);
+        const aviso = p.salida ? null : senal(pagina, t, i + 1);
+        if (aviso && senalDe(t, p)?.detalle.texto !== aviso) senales[p.tarea] = aviso;
         if (texto && texto !== p.salida?.texto.trim() && texto !== recibidas(t, p).at(-1)) respuestas[p.tarea] = texto;
       });
     }
-    return { cuando: new Date().toISOString(), respuestas, propuestas: propuestas(pagina, todos, this.persona), ...sospechas(pagina, todos) };
+    return { cuando: new Date().toISOString(), respuestas, senales, propuestas: propuestas(pagina, todos, this.persona), ...sospechas(pagina, todos) };
   }
 
   /** Vuelve a escribir el encargo que la persona autorizó, si alguien lo cambió. */

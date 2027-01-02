@@ -20,7 +20,7 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
   [
     "strategy",
     "strategy-research",
-    "Analista estratégico",
+    "Análisis estratégico",
     "Informe de oportunidades, riesgos y evidencia; hipótesis separadas de hechos."
   ],
   [
@@ -50,7 +50,7 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
   [
     "creative",
     "creative-brand",
-    "Brand & Art Direction",
+    "Dirección de arte y branding",
     "Dirección de arte y lineamientos coherentes con la identidad de marca."
   ],
   [
@@ -62,7 +62,7 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
   [
     "creative",
     "creative-copy",
-    "Copywriting y contenidos",
+    "Copywriting",
     "Textos finales, calendario y variantes para los canales indicados."
   ],
   ["creative","creative-social","Gestión de redes sociales","Calendario por canal, piezas y textos listos para aprobación; sin publicar."],
@@ -70,7 +70,7 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
   [
     "operations",
     "operations-project",
-    "Gestión de proyectos",
+    "Project Management",
     "Plan de entregas, dependencias, incidencias y registro de avance."
   ],
   [
@@ -97,8 +97,8 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
     "Calidad pedagógica",
     "Lista de comprobación sobre objetivos, evaluación, exactitud y accesibilidad."
   ],
-  ["operations","operations-media","Producción multimedia educativa","Guion técnico, recursos audiovisuales originales o autorizados y archivos verificables cuando existan."],
-  ["operations","operations-lms","Integración e-learning","Paquete de recursos, estructura para Moodle, instrucciones de carga y comprobación; sin publicar ni modificar el LMS."],
+  ["operations","operations-media","Producción multimedia","Guion técnico, recursos audiovisuales originales o autorizados y archivos verificables cuando existan."],
+  ["operations","operations-lms","Integración e-learning y Moodle","Paquete de recursos, estructura para Moodle, instrucciones de carga y comprobación; sin publicar ni modificar el LMS."],
   [
     "innovation",
     "innovation-product",
@@ -114,13 +114,13 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
   [
     "innovation",
     "innovation-academy",
-    "Learn5 Academy",
+    "Desarrollo de la oferta formativa",
     "Mapa de oferta formativa y prototipo de itinerario; sin modificar LMS."
   ],
   [
     "finance",
     "finance-costs",
-    "Costos y margen",
+    "Costos y márgenes",
     "Análisis de costos y escenarios con datos disponibles y supuestos explícitos."
   ],
   [
@@ -170,5 +170,5 @@ export function entregablesDeRol(rol: RolOperativo, extra: string) {
   return [rol.entregable, extra.trim()].filter(Boolean).join('\n');
 }
 export function tareasDeRol(rol: RolOperativo, tareas: Tarea[]) {
-  return tareas.filter(t => rolDeEncargo(t.objetivo,t.departamento)?.id === rol.id);
+  return tareas.filter(t => t.especialidades?.includes(rol.id) || rolDeEncargo(t.objetivo,t.departamento)?.id === rol.id);
 }

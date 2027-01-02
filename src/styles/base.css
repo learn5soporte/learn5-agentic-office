@@ -10,6 +10,7 @@ body {
 }
 h1, h2, h3, h4 { margin: 0; line-height: 1.25; font-weight: 600; }
 button, input, select, textarea { font: inherit; color: inherit; }
+.campo select { width: 100%; min-height: 42px; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: #fff; }
 a { color: var(--turquoise-ink); }
 :focus-visible { outline: 3px solid var(--turquoise); outline-offset: 2px; border-radius: 6px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -125,18 +126,6 @@ a { color: var(--turquoise-ink); }
 .cap small { color: var(--slate); font-size: 12px; }
 
 /* ---------- vista de departamento ---------- */
-.dep-cab { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-start; border-radius: var(--r-lg); padding: var(--s4); background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 72%, var(--midnight))); color: #fff; }
-@supports not (color: color-mix(in srgb, red 50%, blue)) { .dep-cab { background: var(--c); } }
-.dep-cab > :not(.vista-sala) { position: relative; }
-.dep-cab .vista-sala { position: absolute; right: 0; top: 0; height: 100%; min-width: 46%; background-repeat: no-repeat;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%); mask-image: linear-gradient(90deg, transparent, #000 45%); }
-.dep-cab > div:not(.conx) { flex: 0 1 52%; }
-.dep-cab h1 { font-size: 22px; }
-.dep-cab p { margin: 6px 0 0; opacity: .92; font-size: 13.5px; max-width: 70ch; }
-.dep-cab .conx { margin-left: auto; text-align: right; font-size: 12px; color: var(--ink); background: rgba(255,255,255,.92); border: 1px solid #fff; border-radius: var(--r-sm); padding: 8px 12px; }
-.pestanas { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--s4) 0 var(--s3); }
-.pestanas button { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 500; cursor: pointer; }
-.pestanas button[aria-selected="true"] { background: var(--midnight); color: #fff; border-color: var(--midnight); font-weight: 600; }
 .pila { display: grid; gap: var(--s4); }
 .dos-col { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
 
@@ -182,10 +171,6 @@ a { color: var(--turquoise-ink); }
   .perfil b, .perfil span:last-child { display: none; }
   .contenido { padding: var(--s3) 10px 40px; }
   .rejilla-kpi { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
-  .dep-cab { padding: var(--s3); }
-  .dep-cab .vista-sala { display: none; }
-  .dep-cab > div:not(.conx) { flex-basis: 100%; }
-  .dep-cab .conx { margin-left: 0; text-align: left; }
 }
 
 /* aviso de fallo de carga o escritura */

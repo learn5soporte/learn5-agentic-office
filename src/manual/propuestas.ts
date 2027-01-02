@@ -1,6 +1,7 @@
 /* Un encargo también puede nacer fuera de la oficina: un agente lo propone en
    la bandeja con un código propio, y la persona decide si se registra. */
 import { DEPTOS_SIN_LOBBY } from '../domain/departamentos';
+import { ESPECIALIDADES } from '../domain/especialidades';
 import { AGENTES } from './agentes';
 import type { NuevoTrabajo, Trabajo } from './oficina';
 
@@ -15,7 +16,7 @@ export const clavePropuesta = (codigo: string) => `propuesta:${codigo.toUpperCas
 /** El código con el que se propuso un encargo, si nació así. */
 export const origen = (t: Pick<Trabajo, 'clave'>) => /^propuesta:(.+)$/.exec(t.clave)?.[1] ?? null;
 
-const CAMPO = /^(Título|Departamento|Responsable|Revisor|Entregables|Publicar en):[ \t]*(.*)$/i;
+const CAMPO = /^(Título|Departamento|Responsable|Revisor|Entregables|Publicar en|Especialidades):[ \t]*(.*)$/i;
 /** Los sitios donde se publica, separados por comas y sin repetir. */
 export const canales = (texto: string) => texto.split(',').map((c) => c.trim())
   .filter((c, i, todos) => c && todos.findIndex((o) => igual(o, c)) === i);
@@ -53,6 +54,8 @@ export function leerPropuesta(codigo: string, texto: string, persona: string): P
   const { título = '', responsable = '', revisor = '', entregables = '' } = campos;
   const quien = (nombre: string) => (igual(nombre, persona) || igual(nombre, 'la persona')
     ? persona : AGENTES.find((a) => igual(a.nombre, nombre))?.nombre);
+  // Por su nombre o por su identificador, separadas por comas.
+  const pedidas = canales(campos.especialidades ?? '').map((e) => ({ e, id: ESPECIALIDADES.find((x) => igual(x.nombre, e) || x.id === e)?.id }));
   const nombres = [...AGENTES.map((a) => a.nombre), persona].join(', ');
   const dep = DEPTOS_SIN_LOBBY.find((d) => [d.nombre, d.rotulo, d.slug].some((n) => igual(n, campos.departamento ?? '')));
   const redacta = quien(responsable);
@@ -63,7 +66,7 @@ export function leerPropuesta(codigo: string, texto: string, persona: string): P
     codigo,
     trabajo: {
       clave: clavePropuesta(codigo), titulo: título, instrucciones, entregables,
-      publicarEn: canales(campos['publicar en'] ?? ''),
+      publicarEn: canales(campos['publicar en'] ?? ''), especialidades: pedidas.flatMap((p) => p.id ?? []),
       departamento: dep?.slug ?? '', redacta: redacta ?? responsable,
       // La persona siempre decide al final: como revisora no es un paso aparte.
       revisa: revisa && revisa !== persona ? revisa : null,
@@ -74,6 +77,7 @@ export function leerPropuesta(codigo: string, texto: string, persona: string): P
       ...(redacta ? [] : [responsable ? `«${responsable}» no es un responsable conocido (${nombres})` : 'falta el responsable']),
       ...(revisa || nadie ? [] : [revisor ? `«${revisor}» no es un revisor conocido (${nombres} o ninguno)` : 'falta el revisor, o la palabra ninguno']),
       ...(revisa && revisa === redacta && revisa !== persona ? ['nadie revisa su propio trabajo'] : []),
+      ...pedidas.filter((p) => !p.id).map((p) => `«${p.e}» no es una especialidad`),
       ...(entregables ? [] : ['faltan los entregables']), ...(instrucciones ? [] : ['falta el encargo']),
     ],
   };

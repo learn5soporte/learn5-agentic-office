@@ -1,3 +1,4 @@
+import { crearFichas } from '../data/fichas';
 import type {
   Adaptador,
 } from '../data/adaptador';
@@ -152,6 +153,7 @@ export function crearAdaptadorDemo(): Adaptador {
         agentes,
         tareas: tareasEstado,
         eventos: eventosEstado,
+        fichas: crearFichas(null, [], []), mandatos: [],
         indicadores: indicadores(tareasEstado),
         aprobaciones: aprobEstado,
         oportunidades,

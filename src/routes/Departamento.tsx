@@ -1,22 +1,34 @@
-import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { porSlug } from '../domain/departamentos';
+import { rolesDe } from '../domain/roles';
 import { useDatos } from '../data/provider';
 import { RejillaKPI } from '../components/RejillaKPI';
 import { TableroTareas } from '../components/TableroTareas';
 import { TarjetaAgente, tareaDeAgente } from '../components/TarjetaAgente';
 import { ColaAprobaciones } from '../components/ColaAprobaciones';
-import { VistaSala } from '../office/VistaSala';
+import { Entregables, Historial } from '../components/Historial';
+import { actividadDe } from '../office/actividad';
+import { ICONOS } from '../office/iconos';
+import { SalaDepartamento } from '../office/SalaDepartamento';
 import { EquiposDepartamento } from '../components/EquiposOficina';
 import { SolicitudTrabajo } from '../components/SolicitudTrabajo';
+
+const SECCIONES = [['equipo', 'Equipo'], ['tareas', 'Tareas'], ['actividad', 'Actividad'], ['entregables', 'Entregables'], ['indicadores', 'Indicadores']];
+
+/* La dirección ya usa la almohadilla (HashRouter), así que no valen los
+   enlaces `#seccion`. */
+function saltar(id: string) {
+  const e = document.getElementById(id);
+  e?.scrollIntoView({ block: 'start' });
+  e?.focus({ preventScroll: true });
+}
 
 export function Departamento() {
   const { slug = '' } = useParams();
   const dep = porSlug(slug);
-  const { datos, cargando } = useDatos();
-  const [pest, setPest] = useState(0);
+  const { datos, cargando, reducido } = useDatos();
 
-  if (!dep) {
+  if (!dep || dep.slug === 'lobby') {
     return (
       <div className="tarjeta">
         <h1>Departamento no encontrado</h1>
@@ -28,43 +40,56 @@ export function Departamento() {
 
   const tareas = datos.tareas.filter((t) => t.departamento === dep.slug);
   const agentes = datos.agentes.filter((a) => a.departamento === dep.slug);
-  const kpis = datos.indicadores[dep.slug] ?? [];
+  const fichas = rolesDe(dep.slug).map((r) => datos.fichas[r.id]);
+  const Icono = ICONOS[dep.slug];
+  const { texto, abiertas } = actividadDe(datos.tareas, dep.slug);
 
   return (
-    <div className="pila">
-      <header className="dep-cab" style={{ ['--c' as any]: dep.color }}>
-        <VistaSala slug={dep.slug} />
-        <div>
-          <h1>{dep.nombre}</h1>
-          <p>{dep.rotulo} · {dep.proposito}</p>
+    <div className="pila" key={dep.slug}>
+      <header className="dep-entrada" style={{ ['--c' as any]: dep.color }}>
+        <div className="cab-dep">
+          <Icono size={30} aria-hidden="true" />
+          <div>
+            <h1>{dep.nombre}</h1>
+            <p>{dep.rotulo} · {dep.proposito}</p>
+          </div>
+          <span className="estado-dep">{!datos.conexion.conectado ? 'Oficina sin crear' : abiertas ? `${texto} · ${abiertas === 1 ? '1 tarea abierta' : `${abiertas} tareas abiertas`}` : 'Sin tareas abiertas'}</span>
         </div>
-        <div className="conx">
-          <b>{datos.conexion.conectado ? 'En uso' : 'Sin crear'}</b>
-        </div>
+        <div className="marco"><SalaDepartamento slug={dep.slug} fichas={datos.fichas} animar={!reducido} /></div>
+        <p className="leyenda">Pulsa un personaje para abrir la ficha de su especialidad. Solo se mueve si quien la ejecuta ha avisado de que está en ello.</p>
       </header>
 
-      <EquiposDepartamento slug={dep.slug} datos={datos} />
+      <nav className="saltos" aria-label="Secciones del departamento">
+        {SECCIONES.map(([id, nombre]) => <button key={id} type="button" onClick={() => saltar(id)}>{nombre}</button>)}
+      </nav>
 
-      <div className="pestanas" role="tablist" aria-label="Vistas del departamento">
-        {dep.vistas.map((v, i) => (
-          <button key={v} role="tab" aria-selected={pest === i} onClick={() => setPest(i)}>{v}</button>
-        ))}
+      <div id="equipo" tabIndex={-1}><EquiposDepartamento slug={dep.slug} datos={datos} /></div>
+
+      <section id="tareas" tabIndex={-1}>
+        <div className="titulo-seccion">
+          <h2>Tareas</h2>
+          <p>{tareas.length} en total</p>
+        </div>
+        <TableroTareas tareas={tareas} agentes={agentes} />
+      </section>
+
+      <div className="dos-col">
+        <section className="tarjeta" id="actividad" tabIndex={-1}>
+          <div className="titulo-seccion"><h2>Actividad</h2><p>lo que consta en los encargos</p></div>
+          <Historial eventos={datos.eventos.filter((e) => e.departamento === dep.slug)} vacio="Todavía no ha pasado nada en este departamento." />
+        </section>
+        <section className="tarjeta" id="entregables" tabIndex={-1}>
+          <div className="titulo-seccion"><h2>Entregables</h2><p>resultados y evidencias</p></div>
+          <Entregables fichas={fichas} vacio="Ninguna especialidad del departamento ha entregado un resultado todavía." />
+        </section>
       </div>
 
-      <section>
+      <section id="indicadores" tabIndex={-1}>
         <div className="titulo-seccion">
           <h2>Indicadores</h2>
           <p>con fuente, fecha y definición</p>
         </div>
-        <RejillaKPI indicadores={kpis} />
-      </section>
-
-      <section>
-        <div className="titulo-seccion">
-          <h2>Tareas</h2>
-          <p>{dep.vistas[pest]} · {tareas.length} en total</p>
-        </div>
-        <TableroTareas tareas={tareas} agentes={agentes} />
+        <RejillaKPI indicadores={datos.indicadores[dep.slug] ?? []} />
       </section>
 
       <div className="dos-col">
@@ -75,10 +100,9 @@ export function Departamento() {
 
         <div className="pila">
           <section className="tarjeta">
-            <div className="titulo-seccion"><h2>Agentes</h2><p>{agentes.length} asignados</p></div>
-            <Link className="boton" to={'/agentes?departamento='+dep.slug}>Ver especialidades del área</Link>
+            <div className="titulo-seccion"><h2>Quién lo ejecuta</h2><p>con encargos abiertos</p></div>
             {agentes.length === 0
-              ? <p className="aviso">Ningún agente tiene encargos abiertos aquí.</p>
+              ? <p className="vacio-txt">Nadie tiene encargos abiertos aquí.</p>
               : <div className="agentes">{agentes.map((a) => (
                   <TarjetaAgente key={a.id} agente={a} tarea={tareaDeAgente(tareas, a.id)} />
                 ))}</div>}

@@ -31,61 +31,64 @@ Node 18 o superior. No hay variables de entorno todavía; cuando exista backend
 (Sprint 2) se añadirá un `.env.example` **sin secretos**, con la URL del proyecto
 y la clave pública. Las credenciales de servicio nunca van en el cliente.
 
-## La escena, por capas (Sprint 1.1 → VIS-001)
+## La oficina en 3D isométrico (HQ-002)
 
-El arte parte del render del kit gráfico (1536 × 1024), retocado en VIS-001: sin
-la escultura del infinito y sin morados. La escena se compone en capas
-independientes sobre el mismo encuadre 3:2:
+La sede es circular: siete departamentos y la recepción alrededor de un atrio.
+Cada departamento tiene además su propio espacio, y cada una de las 26
+especialidades, un personaje propio. Todo está modelado desde cero con código en
+`arte/` y se convierte en imágenes; la aplicación no dibuja 3D en el navegador.
+
+La escena (`src/office/EscenaOficina.tsx`) se compone en capas sobre un encuadre 3:2:
 
 | Capa | Qué es | Dónde |
 |---|---|---|
-| 1 · arte | el render; `<picture>` cambia a la versión móvil bajo 680 px | `office-base.webp` · `office-mobile.webp` |
-| 2 · trazas | la luz que une el núcleo con cada sala; se enciende si la sala tiene encargos | `CapaTrazas` en `Nucleo.tsx` |
-| 3 · personajes | el personaje 3D del kit, uno por agente en su puesto | `CapaPersonajes.tsx` |
-| 4 · rótulos | icono de la función, nombre, situación y número de tareas | `EscenaOficina.tsx` |
-| 5 · hotspots | botones reales, invisibles, sobre cada sala | `EscenaOficina.tsx` |
-| 6 · núcleo | el logotipo original y un anillo con un tramo por departamento; lleva a `#/trabajo` | `Nucleo.tsx` |
+| 1 · arte | el render; `<picture>` cambia a uno más ligero bajo 680 px | `assets/hq/sede.webp` |
+| 2 · suelos | la planta de cada sala; se tiñe si tiene encargos o si se señala | `SEDE.suelos` |
+| 3 · trazas | la luz que une el atrio con cada sala | `CapaTrazas` en `Nucleo.tsx` |
+| 4 · personajes | uno por especialidad | `Figura.tsx` |
+| 5 · zonas | botones reales con la forma de cada sala | `EscenaOficina.tsx` |
+| 6 · atrio | el logotipo original y un anillo con un tramo por sala; lleva a `#/trabajo` | `Nucleo.tsx` |
+| 7 · rótulos | función, nombre, situación y número de tareas | `rotulos.ts` |
 
-Debajo, ocho tarjetas dicen lo mismo con texto: función, situación y tarea.
+`SalaDepartamento.tsx` hace lo mismo con el espacio de un departamento: cada
+personaje es un enlace a la ficha de su especialidad (`#/agentes/:rol`).
 
-**Actividad real.** Todo lo anterior sale de `actividadDe` (`src/office/actividad.ts`),
-que solo mira las tareas del departamento. Manda lo que más atención pide:
-bloqueo, espera tu decisión, en manos de alguien, en cola. Sin tareas,
-«En reposo». «En manos de Claude» significa que tiene el encargo, no que esté
-escribiendo en ese momento.
+**El movimiento es un dato.** Un personaje solo se mueve si su ficha está en
+`trabajando`, es decir, si quien ejecuta el encargo avisó hace poco en la bandeja
+de que empezaba. En los demás estados está quieto, con una marca y un aro del
+color del estado. Sin encargos no lleva marca: es una especialidad configurada,
+no una sesión de IA conectada. Con movimiento reducido no se mueve nada.
+
+**La situación de una sala** sale de `actividadDe` (`src/office/actividad.ts`), que
+solo mira sus tareas: bloqueo, espera tu decisión, en manos de alguien, en cola.
+«En manos de Claude» significa que tiene el encargo, no que esté escribiendo.
+
+**Rehacer el arte.** Hace falta Python 3.13 y `pip install bpy pillow numpy`, sin
+ningún servicio de pago:
+
+```bash
+cd arte && mkdir -p /tmp/arte
+python sede.py /tmp/arte      # la sede
+python salas.py /tmp/arte     # los siete espacios
+python figuras.py /tmp/arte   # los 26 personajes: quieto, gesto y retrato
+python montar.py /tmp/arte ../src/assets/hq ../src/office/planos.json
+```
+
+Conviene lanzarlos de uno en uno: dos a la vez se estorban. `montar.py` escribe
+también `planos.json`, con la posición de cada personaje, suelo y traza, así que
+mover un mueble no obliga a recalibrar nada a mano. `PRUEBA=1` hace renders
+rápidos.
+
+**Otra organización** cambia los colores en `arte/base.py` y `tokens.css`, el
+logotipo `logo-learn5.png`, el mobiliario en `arte/salas.py` y los personajes en
+`ELENCO` (`arte/personajes.py`): ropa, pelo, piel, herramienta y postura.
 
 **Identidad.** Paleta y tipografía de learn5.pro en `tokens.css`; Plus Jakarta
-Sans va incluida en el paquete, sin pedirla a terceros. Otra organización cambia
-`tokens.css`, `logo-learn5.png` y, si quiere, el render.
-
-**Calibración.** Todas las posiciones viven en `src/office/salas.ts`: `SALAS`
-(hotspots), `ROTULOS`, `PUESTOS` (personajes) y `NUCLEO`, en porcentaje del
-encuadre, y `TRAZAS`, en píxeles del arte. Un render nuevo con el mismo encuadre
-solo obliga a recalibrar ese archivo.
-
-**Personajes.** Cada agente es ahora el personaje del kit (`agent-idle.webp`,
-una pose estática) plantado en su puesto, con los pies sobre el suelo de su
-planta. La escala no es uniforme: cada departamento tiene su altura en
-`ALTO_PERSONAJE`, ajustada al mobiliario de esa planta en el render — 8 % del
-encuadre en Strategy, 8,5 % en las plantas intermedias, 9 % en Finance y Tech,
-12 % en el lobby, que está más cerca de cámara. El ancho sale de la proporción
-real del archivo (280 × 384), no de un valor a ojo.
-
-**Estados.** Un indicador circular sobre la cabeza lleva el color del estado, y
-la animación es discreta y distinta por estado: quien ejecuta respira (3,4 s,
-1,2 % de escala), quien espera aprobación tiene un indicador que late despacio,
-y el error parpadea en pasos. No hay sprites de caminar ni de teclear: el kit
-trae una sola pose y no invento movimiento que no existe. Con movimiento
-reducido activo —o `prefers-reduced-motion` en el sistema— no se mueve nada; el
-color del indicador sigue diciendo lo mismo.
+Sans va incluida en el paquete, sin pedirla a terceros.
 
 **El latido manda.** Un agente se pinta «ejecutando» solo si su latido está
 vigente (menos de 30 min). En modo manual nadie envía latidos: quien tomó un
 encargo figura «con encargo», que es lo único que se sabe.
-
-**Agente ↔ tarea.** El estado que se ve en la escena, en la ficha del agente y en
-la tarjeta de la tarea sale del mismo dato (`tareaDeAgente`), nunca de una
-animación suelta.
 
 **Móvil.** Por debajo de 680 px los rótulos se reducen a icono y cifra; los
 nombres y la situación se leen en las tarjetas de debajo.
@@ -97,12 +100,13 @@ src/
   domain/        tipos, los 8 espacios, método y capacidades
   data/          adaptador (contrato), instantanea.ts (indicadores), real.ts, provider.tsx
   app/           Cabecera, Lateral, PanelActividad
-  office/        EscenaOficina.tsx, Nucleo.tsx, actividad.ts, salas.ts
+  office/        la sede, las salas, los personajes y sus posiciones
   components/    RejillaKPI, TableroTareas, TarjetaAgente, ColaAprobaciones,
                  SolicitudTrabajo, Metodo
   manual/        oficina de verdad: base, guardado y bandeja de Notion
-  routes/        Lobby, Departamento, Trabajo
+  routes/        Lobby, Departamento, Especialidad (ficha), Agentes, Trabajo
   test/          pruebas de dominio, adaptadores e interfaz
+arte/            el código 3D que genera las imágenes de la oficina
 ```
 
 **Adaptadores.** `src/data/adaptador.ts` define un contrato único. Lo
@@ -149,12 +153,10 @@ Son cambios que no cuestan nada ni comprometen ninguna ruta de backend.
 
 ## Limitaciones reales de esta entrega
 
-1. **Una sola pose de personaje.** `agent-idle.webp` es estática: lo que cambia
-   entre estados es el indicador y una animación mínima, no la postura. Para
-   distinguir «teclea» de «espera» de un vistazo harían falta más poses.
-2. **Los personajes no están colocados sobre un escritorio concreto**, sino
-   sobre la línea de suelo de cada planta, a la altura del mobiliario. Si el
-   render cambia, se recalibra `PUESTOS` en `salas.ts`, sin tocar código.
+1. **Una postura y un gesto por personaje.** Cada uno tiene su postura quieta y un
+   gesto de trabajo; no caminan ni se sientan.
+2. **El movimiento depende de un aviso.** Si ChatGPT o Claude no escriben en la
+   bandeja que empezaron, el personaje sigue quieto aunque estén trabajando.
 3. **Para una sola persona**: los datos se guardan en el navegador, o en la cuenta
    de Claude si se abre como artefacto. Un equipo necesita Supabase.
 4. **Sin más integraciones que Notion**: ni Gmail, ni calendario, ni redes, ni repositorio. No
