@@ -9,8 +9,6 @@ export interface Propuesta {
   trabajo: NuevoTrabajo;
   /** Lo que hay que arreglar en Notion antes de registrarla. */
   problemas: string[];
-  /** Lo que los agentes ya dejaron hecho debajo de ella, por orden de paso. */
-  resultados?: string[];
 }
 
 export const clavePropuesta = (codigo: string) => `propuesta:${codigo.toUpperCase()}`;
@@ -22,6 +20,20 @@ const CAMPO = /^(Título|Departamento|Responsable|Revisor|Entregables|Publicar e
 export const canales = (texto: string) => texto.split(',').map((c) => c.trim())
   .filter((c, i, todos) => c && todos.findIndex((o) => igual(o, c)) === i);
 const igual = (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' }) === 0;
+
+/** Por qué un trabajo no se puede registrar tal como está. Es la última puerta:
+    vale para lo que llega de Notion y para lo que se escribe en la oficina. */
+export function problemasTrabajo(t: NuevoTrabajo, persona?: string): string[] {
+  const agente = (nombre: string) => AGENTES.some((a) => a.nombre === nombre);
+  return [
+    ...(t.titulo.trim() ? [] : ['falta el título']),
+    ...(t.instrucciones.trim() ? [] : ['falta el encargo']),
+    ...(DEPTOS_SIN_LOBBY.some((d) => d.slug === t.departamento) ? [] : [`«${t.departamento}» no es un departamento`]),
+    ...(agente(t.redacta) || (!!persona && t.redacta === persona) ? [] : [`«${t.redacta}» no es un responsable conocido`]),
+    ...(t.revisa === null || agente(t.revisa) ? [] : [`«${t.revisa}» no es un revisor conocido`]),
+    ...(t.revisa !== null && t.revisa === t.redacta ? ['nadie revisa su propio trabajo'] : []),
+  ];
+}
 
 /** `persona`: quien lleva la oficina. Un nombre que no se reconoce no se
     adivina: se dice, y la propuesta no se puede registrar hasta corregirlo. */

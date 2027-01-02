@@ -67,20 +67,23 @@ confirmar que se publicó.
   el código evita registrarlo dos veces, y descartarlo también queda escrito.
 - El responsable puede ser un agente o la persona que lleva la oficina.
 - Cada texto distinto de un paso es una versión, y una revisión vale solo para la
-  versión que revisó: la que declara («Versión revisada: 2») o, si no lo dice, la
-  vigente al recibirla. Si después se adopta otra versión, la revisión queda en
+  versión que declara («Versión revisada: 2»). Toda revisión nueva tiene que
+  decirla, también la que se pega a mano; lo comprueba `entregar`, no la pantalla.
+  Las guardadas antes de exigirlo valen para la que había al recibirlas. Si después se adopta otra versión, la revisión queda en
   el historial, el encargo se reabre y vuelve a ser el turno de quien revisa
   (`revisar_version`, `aceptar_revision`, `rechazar_revision`). La base no
   rehace el paso ya cerrado: el estado vigente se calcula con los sucesos en
   `conVersiones` (`src/manual/trabajos.ts`).
 - Un responsable, revisor o departamento que no se reconoce en una propuesta se
-  señala y no deja registrarla. «ninguno» es la forma de no pedir revisor.
+  señala y no deja registrarla. «ninguno» es la forma de no pedir revisor. Lo
+  rechazan `proponer` y `registrar` (`problemasTrabajo`), pase lo que pase en la pantalla.
 - Aprobar un resultado no lo entrega. Cada entregable, y cada canal donde se
   publica, se cierra con su propia evidencia (`evidencia`) o diciendo por qué no
   se hará (`descartar_entregable`). Con una parte, el encargo dice «Entrega
   parcial» y sigue abierto. En un canal, la evidencia es un enlace de ese sitio
-  por cada publicación. La oficina comprueba la forma del enlace, no que la
-  publicación exista, y no publica ni envía nada.
+  por cada publicación. Dos enlaces al mismo post cuentan como uno, aunque
+  cambien el dominio, la barra final o los parámetros. Solo se comprueba la forma
+  del enlace, no que la publicación exista, y la oficina no publica ni envía nada.
 - Las imágenes de cada trabajo se guardan con el artefacto (capacidad `assets`) y
   el documento `oficina/imagenes` dice de qué trabajo son: `{<trabajo>: [{id,
   nombre, uso?, turno?, pie?}]}`. `uso` las agrupa por red; con `turno`, varias piezas
@@ -91,29 +94,31 @@ confirmar que se publicó.
 
 ### Mandato interno
 
-`src/manual/mandato.ts` permite que la persona autorice de antemano trabajo
-interno, con límites, en vez de encargo por encargo. Nace apagado: solo existe si
-ella lo activa en la oficina, y puede retirarlo cuando quiera.
+`src/manual/mandato.ts` permite que la persona autorice de antemano un solo paso:
+pasar a revisión el resultado de encargos que ella ya autorizó. Nace apagado: solo
+existe si lo activa en la oficina, y puede retirarlo cuando quiera.
 
 | Límite | Cómo se impone |
 |---|---|
-| Alcance | Departamentos elegidos, y siempre un agente que hace y otro que revisa |
-| Cantidad y plazo | Máximo de encargos en total (hasta 50) y fecha de fin (hasta 30 días) |
-| Qué hace | Registra propuestas completas y pasa cada resultado a revisión. Nada más |
-| Qué queda para la persona | Aceptar el resultado final, anotar la evidencia y todo lo que publique, envíe o gaste |
-| Parada | Un bloqueo, una revisión que no diga solo «APROBADO» sobre la versión vigente, o la oficina en pausa frenan todo el mandato |
-| Idempotencia | El código de la propuesta es la clave del encargo; cada paso vuelve a mirar los límites con lo ya guardado |
-| Rastro | `mandato_activar`, `mandato_retirar`, `mandato_registrar` y `mandato_revisar` en la bitácora |
+| Procedencia | No registra propuestas. El conector de Notion no dice quién escribió cada línea, así que lo que llega de allí es un dato: la autorización es siempre de la persona, en la oficina, una a una o en grupo |
+| Alcance | Departamentos elegidos, y siempre un agente que hace y otro que revisa. Una propuesta que mencione publicar, enviar, pagar, borrar o producción queda fuera |
+| Plazas | Hasta 50. Se aparta una (`mandato_reservar`) en el mismo cambio que autoriza el encargo, antes de que nadie trabaje. Sin código ENC no se empieza nada |
+| Plazo | Hasta 30 días. Un resultado que llega con la oficina cerrada se juzga con lo que valga al abrirla |
+| Qué queda para la persona | Registrar, aceptar el resultado final, anotar la evidencia y todo lo que publique, envíe o gaste |
+| Parada | Un bloqueo, un fallo sin ver, una revisión de otra versión, sin versión o con peros, y la oficina en pausa. También lo que dejó pendiente un mandato anterior |
+| Revisión favorable | «APROBADO» en el primer renglón, la versión vigente, «Cambios pendientes: ninguno» y ningún pero |
+| Rastro | `mandato_activar`, `mandato_retirar`, `mandato_reservar` y `mandato_revisar` en la bitácora |
 
-La bandeja dice en una línea si hay mandato y con qué límites. Con él, un agente
-puede empezar una propuesta suya sin esperar el código ENC y dejar debajo
-`Resultado CÓDIGO/1:` y la revisión en `Resultado CÓDIGO/2:`; al abrirse, la
-oficina la registra y recoge lo hecho. Cambiar esa línea en Notion no activa
-nada: la oficina solo obedece a su propio registro y la corrige.
+La bandeja dice en una línea si hay mandato, sus límites y cuántas plazas quedan.
+Esa línea no autoriza a empezar nada y puede estar atrasada, porque la oficina
+solo la corrige cuando alguien la abre. Cambiarla en Notion no activa nada.
 
-«Decidir de una vez» reúne las propuestas sin problemas y las revisiones
-favorables, con o sin mandato. Leerlas y desmarcar las que no convenzan sigue
-siendo cosa de la persona.
+La oficina avisa si en la página hay un código ENC que no autorizó, o si alguien
+cambió el texto de un encargo, y permite volver a poner el autorizado.
+
+«Decidir de una vez» reúne las propuestas sin problemas ni palabras delicadas y
+las revisiones favorables, con o sin mandato. Las palabras delicadas son un aviso
+para leer con calma, no un filtro de seguridad: la garantía es que decide la persona.
 
 La bandeja usa el conector de Notion de quien abre la oficina, dentro de un
 artefacto de Claude: no hay claves en la página ni costo de API. Exige declarar
