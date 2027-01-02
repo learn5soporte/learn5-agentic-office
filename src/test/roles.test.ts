@@ -5,7 +5,7 @@ describe('roles operativos',()=>{
  it('cubre las siete áreas, con identificadores únicos',()=>{
   expect(new Set(ROLES.map(r=>r.departamento)).size).toBe(7);
   expect(new Set(ROLES.map(r=>r.id)).size).toBe(ROLES.length);
-  expect(rolesDe('operations')).toHaveLength(5);
+  expect(rolesDe('operations')).toHaveLength(7);
  });
  it('mantiene rol, entregable y brief sin conceder acciones externas',()=>{
   const rol=porRol('operations-instruction')!;
@@ -23,3 +23,4 @@ describe('roles operativos',()=>{
   expect(tareasDeRol(rol,tareas).map(t=>t.id)).toEqual(['a']);
  });
 });
+
