@@ -65,6 +65,8 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
     "Copywriting y contenidos",
     "Textos finales, calendario y variantes para los canales indicados."
   ],
+  ["creative","creative-social","Gestión de redes sociales","Calendario por canal, piezas y textos listos para aprobación; sin publicar."],
+  ["creative","creative-analytics","Analítica de marketing","Informe de métricas verificadas y experimentos recomendados, sin inventar resultados."],
   [
     "operations",
     "operations-project",
@@ -95,6 +97,8 @@ const definiciones: [RolOperativo['departamento'], string, string, string][] = [
     "Calidad pedagógica",
     "Lista de comprobación sobre objetivos, evaluación, exactitud y accesibilidad."
   ],
+  ["operations","operations-media","Producción multimedia educativa","Guion técnico, recursos audiovisuales originales o autorizados y archivos verificables cuando existan."],
+  ["operations","operations-lms","Integración e-learning","Paquete de recursos, estructura para Moodle, instrucciones de carga y comprobación; sin publicar ni modificar el LMS."],
   [
     "innovation",
     "innovation-product",
