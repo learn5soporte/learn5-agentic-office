@@ -3,7 +3,7 @@ import { CalendarCheck, ShieldCheck } from 'lucide-react';
 import { useDatos } from '../data/provider';
 import { EscenaOficina } from '../office/EscenaOficina';
 import { RejillaKPI } from '../components/RejillaKPI';
-import { DirectorioOficina } from '../components/EquiposOficina';
+import { MandatosLobby } from '../components/MandatosLobby';
 import { MetodoLearn5 } from '../components/Metodo';
 import { ColaAprobaciones } from '../components/ColaAprobaciones';
 import { ETIQUETA } from '../components/TableroTareas';
@@ -28,11 +28,11 @@ export function Lobby() {
         </p>
       </section>
 
+      <EscenaOficina tareas={datos.tareas} fichas={datos.fichas} animar={!reducido} />
+
+      <MandatosLobby datos={datos} />
+
       <RejillaKPI indicadores={datos.indicadores.global ?? []} />
-
-      <EscenaOficina tareas={datos.tareas} agentes={datos.agentes} animar={!reducido} />
-
-      <DirectorioOficina datos={datos} />
 
       <div className="dos-col">
         <section className="tarjeta">

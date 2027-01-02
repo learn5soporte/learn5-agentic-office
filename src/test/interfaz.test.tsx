@@ -32,7 +32,7 @@ describe('interfaz', () => {
     /* el arte no es clicable: los botones viven en su propia capa */
     expect(document.querySelectorAll('.capa-arte button')).toHaveLength(0);
     /* la lista equivalente da los nombres sin depender de la imagen */
-    expect(document.querySelectorAll('.lista-salas li')).toHaveLength(8);
+    expect(document.querySelectorAll('.lista-salas li')).toHaveLength(7);
   });
 
   it('sin encargos, la oficina abre vacía y no ofrece datos de demostración', async () => {
@@ -40,7 +40,7 @@ describe('interfaz', () => {
     render(<App />);
     expect(await screen.findByText(/todavía no está creada/, {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(document.querySelectorAll('.sala')).toHaveLength(8);
-    expect(document.querySelectorAll('.persona, .rotulo-flot em, .pastilla:not([aria-disabled] *)')).toHaveLength(0);
+    expect(document.querySelectorAll('.marca-estado, .gesto, .rotulo-flot em, .pastilla:not([aria-disabled] *)')).toHaveLength(0);
     expect(screen.getByText('Sin actividad registrada.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Demo' })).toBeNull();
     expect(document.body.textContent).not.toMatch(/demostración/i);
@@ -68,34 +68,14 @@ describe('interfaz', () => {
   });
 
 
-  it('usa el personaje 3D del kit, escalado por departamento', async () => {
-    render(<App fabrica={crearAdaptadorDemo} />);
-    await waitFor(() => expect(document.querySelectorAll('.capa-hotspots .sala')).toHaveLength(8));
-    const personas = Array.from(document.querySelectorAll('.capa-personajes .persona'));
-    expect(personas.length).toBeGreaterThan(0);
-    personas.forEach((p) => {
-      const img = p.querySelector('img');
-      expect(img).toBeInTheDocument();
-      expect(img!.getAttribute('src')).toMatch(/agent-idle/);
-      expect(p.querySelector('.indicador')).toBeInTheDocument();
-      /* los pies van sobre el suelo: altura en % del encuadre */
-      expect((p as HTMLElement).style.height).toMatch(/%$/);
-    });
-    const alto = (sel: string) => parseFloat(((document.querySelector(sel) as HTMLElement) || { style: { height: '0' } }).style.height);
-    /* la recepción está más cerca de cámara: su personaje es mayor que el de una planta alta */
-    const alturas = personas.map((p) => parseFloat((p as HTMLElement).style.height));
-    expect(Math.max(...alturas)).toBeGreaterThan(Math.min(...alturas));
-    void alto;
-  });
-
-  it('ofrece el recurso móvil del kit sin cambiar el encuadre', async () => {
+  it('ofrece un recurso móvil sin cambiar el encuadre', async () => {
     render(<App fabrica={crearAdaptadorDemo} />);
     await waitFor(() => expect(document.querySelector('.capa-arte picture')).toBeInTheDocument());
     const fuente = document.querySelector('.capa-arte source');
     expect(fuente).toBeInTheDocument();
     expect(fuente!.getAttribute('media')).toMatch(/max-width/);
-    expect(fuente!.getAttribute('srcset')).toMatch(/office-mobile/);
-    expect(document.querySelector('.capa-arte img')!.getAttribute('src')).toMatch(/office-base/);
+    expect(fuente!.getAttribute('srcset')).toMatch(/sede-movil/);
+    expect(document.querySelector('.capa-arte img')!.getAttribute('src')).toMatch(/sede/);
   });
 
   it('muestra el método', async () => {
@@ -124,6 +104,25 @@ describe('interfaz', () => {
     await waitFor(() => expect(screen.getByText(/Tarea creada en la columna/)).toBeInTheDocument());
     const cola = document.querySelector('.col')!;
     expect(within(cola as HTMLElement).getByText('Revisar webhook de entrada')).toBeInTheDocument();
+  });
+
+  it('de la sala se llega a la ficha, que separa la configuración de lo que consta', async () => {
+    render(<App fabrica={crearAdaptadorDemo} />);
+    await waitFor(() => expect(document.querySelectorAll('.sala')).toHaveLength(8));
+    fireEvent.click(screen.getByRole('button', { name: /Operations Center —/ }));
+    fireEvent.click(await screen.findByRole('link', { name: /^Calidad pedagógica\. Sin encargos\. Ver ficha/ }));
+    expect(await screen.findByRole('heading', { name: 'Calidad pedagógica', level: 1 })).toBeInTheDocument();
+    for (const h of ['Capacidades', 'Instrucciones operativas', 'Entregables esperados', 'Tareas asignadas', 'Dependencias', 'Resultados y evidencias', 'Historial']) {
+      expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();
+    }
+    expect(screen.getByText('Sin sesión de IA conectada')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Asignar encargo/ })).toHaveAttribute('href', '#/trabajo?departamento=operations&rol=operations-qa');
+    expect(screen.getByRole('link', { name: /^Diseño instruccional/ })).toHaveAttribute('href', '#/agentes/operations-instruction');
+  });
+
+  it('el Lobby ofrece dar un mandato de trabajo', async () => {
+    render(<App fabrica={crearAdaptadorDemo} />);
+    expect(await screen.findByRole('link', { name: /Nuevo mandato de trabajo/ })).toHaveAttribute('href', '#/mandatos');
   });
 
   it('exige criterio de aceptación', async () => {

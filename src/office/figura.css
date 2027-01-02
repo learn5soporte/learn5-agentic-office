@@ -1,0 +1,44 @@
+.tono-reposo { --t: #7A8EA0; }
+.tono-cola { --t: #00839A; }
+.tono-curso { --t: #15803D; }
+.tono-espera { --t: #B45309; }
+.tono-alerta { --t: #B91C1C; }
+.tono-hecho { --t: #0B3A66; }
+
+.figura { position: relative; display: block; width: 100%; }
+.figura img { position: relative; width: 100%; height: 100%; display: block; }
+.figura .aro {
+  position: absolute; left: 50%; top: var(--pies); width: 50%; aspect-ratio: 1.73; transform: translate(-50%, -50%);
+  border-radius: 50%; background: color-mix(in srgb, var(--t) 24%, transparent); box-shadow: 0 0 0 2px var(--t);
+}
+.figura .gesto {
+  position: absolute; inset: 0; background-size: 1200% 100%; background-repeat: no-repeat;
+  animation: gesto 1.9s steps(12, jump-none) infinite;
+}
+@keyframes gesto { from { background-position: 0 0; } to { background-position: 100% 0; } }
+.figura.viva .aro::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--t); animation: onda 2.2s ease-out infinite;
+}
+@keyframes onda { from { transform: scale(1); opacity: .8; } to { transform: scale(1.6); opacity: 0; } }
+.marca-estado {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--t); color: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(0, 45, 90, .3);
+}
+.figura .marca-estado { position: absolute; left: 50%; top: -3%; transform: translate(-50%, -50%); }
+.figura.viva .marca-estado svg { fill: currentColor; }
+
+.retrato {
+  flex: none; display: block; border-radius: 50%; overflow: hidden;
+  background: linear-gradient(180deg, #F4FBFE, color-mix(in srgb, var(--c, var(--turquoise)) 26%, #fff));
+  box-shadow: inset 0 0 0 1px rgba(0, 45, 90, .1);
+}
+.retrato img { width: 100%; height: 100%; display: block; }
+
+.etiqueta-estado {
+  display: inline-block; flex: none; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 1.4; white-space: nowrap;
+  color: color-mix(in srgb, var(--t) 88%, #000); background: color-mix(in srgb, var(--t) 11%, #fff); border: 1px solid color-mix(in srgb, var(--t) 30%, #fff);
+}
+.etiqueta-estado.tono-reposo { color: var(--slate); }
+
+body.movimiento-reducido .figura .aro::after { animation: none; display: none; }
+@media (prefers-reduced-motion: reduce) { .figura .aro::after { animation: none; } }
