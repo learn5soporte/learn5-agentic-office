@@ -5,6 +5,7 @@ import { encargoParaPegar } from '../../orquestador/encargo';
 import type { EstadoResultado } from '../../orquestador/contrato';
 import { DEPTOS_SIN_LOBBY, porSlug } from '../domain/departamentos';
 import { AGENTES } from '../manual/agentes';
+import { encargoProduccion, entregablesProduccion, ENTREGABLES_PRODUCCION } from '../manual/produccion';
 import { useBandeja, type EstadoBandeja } from '../data/bandeja';
 import { idDePagina } from '../manual/bandeja';
 import { DIAS_MAXIMOS, ENCARGOS_MAXIMOS, freno, fuera, paraAgrupar, porMandato, usados, vigente } from '../manual/mandato';
@@ -371,6 +372,7 @@ function FichaPropuesta({ propuesta: p, hacer, motivo }: { propuesta: Propuesta;
 
 function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () => void; sugerido: string | null; persona: string }) {
   const [clave] = useState(() => crypto.randomUUID());
+  const [produccion, setProduccion] = useState(false);
   const [titulo, setTitulo] = useBorrador('titulo');
   const [instrucciones, setInstrucciones] = useBorrador('instrucciones');
   const [entregables, setEntregables] = useBorrador('entregables');
@@ -386,10 +388,18 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
   const enviar = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const autorizar = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') !== 'guardar';
+    if (produccion && !instrucciones.trim()) {
+      const campo = e.currentTarget.elements.namedItem('instrucciones') as HTMLTextAreaElement;
+      campo.setCustomValidity('Describe el proyecto antes de crear el encargo.');
+      campo.reportValidity();
+      campo.setCustomValidity('');
+      return;
+    }
     const trabajo: NuevoTrabajo = {
-      clave, titulo: titulo.trim(), instrucciones: instrucciones.trim(),
-      entregables: entregables.trim(), publicarEn: canales(publicarEn), departamento, redacta,
-      revisa: conRevision ? revisa : null,
+      clave, titulo: titulo.trim(), instrucciones: produccion ? encargoProduccion(instrucciones) : instrucciones.trim(),
+      entregables: produccion ? entregablesProduccion(entregables) : entregables.trim(),
+      publicarEn: produccion ? [] : canales(publicarEn), departamento: produccion ? 'operations' : departamento, redacta,
+      revisa: produccion || conRevision ? revisa : null,
     };
     if (await hacer((o) => o.proponer(trabajo, autorizar))) {
       setTitulo('');
@@ -403,6 +413,16 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
   return (
     <form className="tarjeta formulario" onSubmit={enviar}>
       <h2>Nuevo trabajo</h2>
+      <Campo id="plantilla-produccion" etiqueta="Tipo de encargo">
+        <select id="plantilla-produccion" value={produccion ? 'produccion' : 'general'} onChange={(e) => setProduccion(e.target.value === 'produccion')}>
+          <option value="general">General</option>
+          <option value="produccion">Producción instruccional · Operations Center</option>
+        </select>
+      </Campo>
+      {produccion && <section className="pila-corta" aria-label="Flujo de producción instruccional">
+        <p className="ayuda">El ejecutor prepara las cinco etapas y un segundo agente revisa el paquete. No son cinco sesiones independientes. Sin publicación automática ni API de pago.</p>
+        <ol>{ENTREGABLES_PRODUCCION.split('\n').map((e) => <li key={e}>{e}</li>)}</ol>
+      </section>}
       <Campo id="titulo" etiqueta="Título">
         <input id="titulo" required pattern=".*\S.*" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
       </Campo>
@@ -411,13 +431,13 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
                   onChange={(e) => setInstrucciones(e.target.value)}
                   placeholder="Describe el resultado que quieres, para quién es y los datos que hay que usar." />
       </Campo>
-      <Campo id="entregables" etiqueta="Entregables">
-        <textarea id="entregables" required rows={2} value={entregables} onChange={(e) => setEntregables(e.target.value)}
+      <Campo id="entregables" etiqueta={produccion ? 'Entregables adicionales (opcional)' : 'Entregables'}>
+        <textarea id="entregables" required={!produccion} rows={2} value={entregables} onChange={(e) => setEntregables(e.target.value)}
                   placeholder="Uno por línea. Cada uno necesitará su evidencia." />
       </Campo>
-      <Campo id="publicar-en" etiqueta="Dónde se publicará (si se publica)">
+      {!produccion && <Campo id="publicar-en" etiqueta="Dónde se publicará (si se publica)">
         <input id="publicar-en" value={publicarEn} onChange={(e) => setPublicarEn(e.target.value)} placeholder="LinkedIn, Instagram" />
-      </Campo>
+      </Campo>}
       <div className="en-fila">
         <Campo id="redacta" etiqueta="Lo hace">
           <select id="redacta" value={redacta} onChange={(e) => setRedacta(e.target.value)}>
@@ -426,16 +446,16 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
           </select>
         </Campo>
         <Campo id="revisa" etiqueta="Lo revisa">
-          <select id="revisa" value={conRevision ? revisa : ''} onChange={(e) => {
+          <select id="revisa" value={produccion || conRevision ? revisa : ''} onChange={(e) => {
             setConRevision(e.target.value !== '');
             if (e.target.value) setRevisor(e.target.value);
           }}>
             {otros.map((a) => <option key={a.nombre}>{a.nombre}</option>)}
-            <option value="">Solo yo</option>
+            {!produccion && <option value="">Solo yo</option>}
           </select>
         </Campo>
         <Campo id="departamento" etiqueta="Departamento">
-          <select id="departamento" value={departamento} onChange={(e) => setDepartamento(e.target.value)}>
+          <select id="departamento" value={produccion ? 'operations' : departamento} disabled={produccion} onChange={(e) => setDepartamento(e.target.value)}>
             {DEPTOS_SIN_LOBBY.map((d) => <option key={d.slug} value={d.slug}>{d.rotulo}</option>)}
           </select>
         </Campo>
