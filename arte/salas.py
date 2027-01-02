@@ -18,8 +18,8 @@ PLANTA = {
 # Dónde está cada especialidad en su sala, y hacia dónde mira (45 = a cámara).
 PUESTOS = {
     'strategy-planning': (2.3, 2.1, 50), 'strategy-research': (8.1, 5.2, 30), 'strategy-coordination': (7.4, 1.3, 40),
-    'growth-research': (2.5, 4.3, 52), 'growth-proposals': (5.6, 1.6, 45), 'growth-followup': (8.6, 3.7, 32),
-    'creative-brand': (2.2, 4.9, 55), 'creative-design': (3.4, 1.7, 50), 'creative-copy': (5.35, 3.3, 42), 'creative-social': (7.3, 4.6, 40), 'creative-analytics': (7.1, 2.9, 40),
+    'growth-research': (2.75, 4.65, 52), 'growth-proposals': (4.7, 0.9, 45), 'growth-followup': (8.6, 3.7, 32),
+    'creative-brand': (2.2, 4.9, 55), 'creative-design': (3.4, 1.7, 50), 'creative-copy': (5.45, 3.35, 42), 'creative-social': (7.3, 4.6, 40), 'creative-analytics': (7.2, 3.0, 40),
     'operations-project': (1.9, 5.5, 55), 'operations-instruction': (1.9, 2.3, 55), 'operations-content': (5.4, 1.0, 50), 'operations-qa': (5.2, 5.1, 42),
     'operations-visual': (7.9, 5.6, 35), 'operations-media': (11.5, 4.9, 30), 'operations-lms': (9.0, 1.5, 40),
     'innovation-product': (2.4, 3.1, 55), 'innovation-research': (4.9, 4.9, 45), 'innovation-academy': (6.6, 1.2, 35),
