@@ -7,6 +7,7 @@ import { TableroTareas } from '../components/TableroTareas';
 import { TarjetaAgente, tareaDeAgente } from '../components/TarjetaAgente';
 import { ColaAprobaciones } from '../components/ColaAprobaciones';
 import { VistaSala } from '../office/VistaSala';
+import { EquiposDepartamento } from '../components/EquiposOficina';
 import { SolicitudTrabajo } from '../components/SolicitudTrabajo';
 
 export function Departamento() {
@@ -42,6 +43,8 @@ export function Departamento() {
         </div>
       </header>
 
+      <EquiposDepartamento slug={dep.slug} datos={datos} />
+
       <div className="pestanas" role="tablist" aria-label="Vistas del departamento">
         {dep.vistas.map((v, i) => (
           <button key={v} role="tab" aria-selected={pest === i} onClick={() => setPest(i)}>{v}</button>
@@ -73,6 +76,7 @@ export function Departamento() {
         <div className="pila">
           <section className="tarjeta">
             <div className="titulo-seccion"><h2>Agentes</h2><p>{agentes.length} asignados</p></div>
+            <Link className="boton" to={'/agentes?departamento='+dep.slug}>Ver especialidades del área</Link>
             {agentes.length === 0
               ? <p className="aviso">Ningún agente tiene encargos abiertos aquí.</p>
               : <div className="agentes">{agentes.map((a) => (

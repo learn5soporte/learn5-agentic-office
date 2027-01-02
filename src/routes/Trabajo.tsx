@@ -5,6 +5,7 @@ import { encargoParaPegar } from '../../orquestador/encargo';
 import type { EstadoResultado } from '../../orquestador/contrato';
 import { DEPTOS_SIN_LOBBY, porSlug } from '../domain/departamentos';
 import { AGENTES } from '../manual/agentes';
+import { porRol, encargoDeRol, entregablesDeRol } from '../domain/roles';
 import { encargoProduccion, entregablesProduccion, ENTREGABLES_PRODUCCION } from '../manual/produccion';
 import { useBandeja, type EstadoBandeja } from '../data/bandeja';
 import { idDePagina } from '../manual/bandeja';
@@ -194,7 +195,7 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
         </div>
       </section>
 
-      {nuevo && <Nuevo hacer={hacer} persona={estado.persona} sugerido={parametros.get('departamento')} cerrar={() => setNuevo(false)} />}
+      {nuevo && <Nuevo key={[parametros.get('departamento'),parametros.get('rol'),parametros.get('plantilla')].join(':')} hacer={hacer} persona={estado.persona} sugerido={parametros.get('departamento')} rolSugerido={parametros.get('rol')} plantillaSugerida={parametros.get('plantilla')} cerrar={() => setNuevo(false)} />}
 
       <PanelBandeja bandeja={bandeja} />
       {bandeja.pagina && <PanelMandato estado={estado} hacer={hacer} />}
@@ -394,13 +395,15 @@ function FichaPropuesta({ propuesta: p, hacer }: { propuesta: Propuesta; hacer: 
   );
 }
 
-function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () => void; sugerido: string | null; persona: string }) {
+function Nuevo({ hacer, cerrar, sugerido, rolSugerido, plantillaSugerida, persona }: { hacer: Hacer; cerrar: () => void; sugerido: string | null; rolSugerido: string | null; plantillaSugerida: string | null; persona: string }) {
   const [clave] = useState(() => crypto.randomUUID());
-  const [produccion, setProduccion] = useState(false);
-  const [titulo, setTitulo] = useBorrador('titulo');
-  const [instrucciones, setInstrucciones] = useBorrador('instrucciones');
-  const [entregables, setEntregables] = useBorrador('entregables');
-  const [publicarEn, setPublicarEn] = useBorrador('publicar-en');
+  const [produccion, setProduccion] = useState(plantillaSugerida === 'produccion' && !rolSugerido);
+  const rol = porRol(rolSugerido);
+  const sufijo = rol ? ':' + rol.id : plantillaSugerida === 'produccion' ? ':produccion' : '';
+  const [titulo, setTitulo] = useBorrador('titulo' + sufijo);
+  const [instrucciones, setInstrucciones] = useBorrador('instrucciones' + sufijo);
+  const [entregables, setEntregables] = useBorrador('entregables' + sufijo);
+  const [publicarEn, setPublicarEn] = useBorrador('publicar-en' + sufijo);
   const [departamento, setDepartamento] = useState<string>(
     (DEPTOS_SIN_LOBBY.find((d) => d.slug === sugerido) ?? DEPTOS_SIN_LOBBY[0]).slug);
   const [redacta, setRedacta] = useState(AGENTES[0].nombre);
@@ -412,7 +415,7 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
   const enviar = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const autorizar = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') !== 'guardar';
-    if (produccion && !instrucciones.trim()) {
+    if ((produccion || rol) && !instrucciones.trim()) {
       const campo = e.currentTarget.elements.namedItem('instrucciones') as HTMLTextAreaElement;
       campo.setCustomValidity('Describe el proyecto antes de crear el encargo.');
       campo.reportValidity();
@@ -420,10 +423,10 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
       return;
     }
     const trabajo: NuevoTrabajo = {
-      clave, titulo: titulo.trim(), instrucciones: produccion ? encargoProduccion(instrucciones) : instrucciones.trim(),
-      entregables: produccion ? entregablesProduccion(entregables) : entregables.trim(),
-      publicarEn: produccion ? [] : canales(publicarEn), departamento: produccion ? 'operations' : departamento, redacta,
-      revisa: produccion || conRevision ? revisa : null,
+      clave, titulo: titulo.trim(), instrucciones: rol ? encargoDeRol(rol,instrucciones) : produccion ? encargoProduccion(instrucciones) : instrucciones.trim(),
+      entregables: rol ? entregablesDeRol(rol,entregables) : produccion ? entregablesProduccion(entregables) : entregables.trim(),
+      publicarEn: produccion || rol ? [] : canales(publicarEn), departamento: rol?.departamento ?? (produccion ? 'operations' : departamento), redacta,
+      revisa: produccion || rol || conRevision ? revisa : null,
     };
     if (await hacer((o) => o.proponer(trabajo, autorizar))) {
       setTitulo('');
@@ -437,12 +440,12 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
   return (
     <form className="tarjeta formulario" onSubmit={enviar}>
       <h2>Nuevo trabajo</h2>
-      <Campo id="plantilla-produccion" etiqueta="Tipo de encargo">
+      {rol ? <div className="tarjeta pila-corta"><b>Especialidad: {rol.nombre}</b><p className="ayuda">{rol.entregable}</p><p className="ayuda">Trabajo interno con revisión independiente.</p></div> : <Campo id="plantilla-produccion" etiqueta="Tipo de encargo">
         <select id="plantilla-produccion" value={produccion ? 'produccion' : 'general'} onChange={(e) => setProduccion(e.target.value === 'produccion')}>
           <option value="general">General</option>
           <option value="produccion">Producción instruccional · Operations Center</option>
         </select>
-      </Campo>
+      </Campo>}
       {produccion && <section className="pila-corta" aria-label="Flujo de producción instruccional">
         <p className="ayuda">El ejecutor prepara las siete partes y un segundo agente revisa el paquete. No son siete sesiones independientes. Sin publicación automática ni API de pago.</p>
         <ol>{ENTREGABLES_PRODUCCION.split('\n').map((e) => <li key={e}>{e}</li>)}</ol>
@@ -455,11 +458,11 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
                   onChange={(e) => setInstrucciones(e.target.value)}
                   placeholder="Describe el resultado que quieres, para quién es y los datos que hay que usar." />
       </Campo>
-      <Campo id="entregables" etiqueta={produccion ? 'Entregables adicionales (opcional)' : 'Entregables'}>
-        <textarea id="entregables" required={!produccion} rows={2} value={entregables} onChange={(e) => setEntregables(e.target.value)}
+      <Campo id="entregables" etiqueta={produccion || rol ? 'Entregables adicionales (opcional)' : 'Entregables'}>
+        <textarea id="entregables" required={!produccion && !rol} rows={2} value={entregables} onChange={(e) => setEntregables(e.target.value)}
                   placeholder="Uno por línea. Cada uno necesitará su evidencia." />
       </Campo>
-      {!produccion && <Campo id="publicar-en" etiqueta="Dónde se publicará (si se publica)">
+      {!produccion && !rol && <Campo id="publicar-en" etiqueta="Dónde se publicará (si se publica)">
         <input id="publicar-en" value={publicarEn} onChange={(e) => setPublicarEn(e.target.value)} placeholder="LinkedIn, Instagram" />
       </Campo>}
       <div className="en-fila">
@@ -470,16 +473,16 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
           </select>
         </Campo>
         <Campo id="revisa" etiqueta="Lo revisa">
-          <select id="revisa" value={produccion || conRevision ? revisa : ''} onChange={(e) => {
+          <select id="revisa" value={produccion || rol || conRevision ? revisa : ''} onChange={(e) => {
             setConRevision(e.target.value !== '');
             if (e.target.value) setRevisor(e.target.value);
           }}>
             {otros.map((a) => <option key={a.nombre}>{a.nombre}</option>)}
-            {!produccion && <option value="">Solo yo</option>}
+            {!produccion && !rol && <option value="">Solo yo</option>}
           </select>
         </Campo>
         <Campo id="departamento" etiqueta="Departamento">
-          <select id="departamento" value={produccion ? 'operations' : departamento} disabled={produccion} onChange={(e) => setDepartamento(e.target.value)}>
+          <select id="departamento" value={rol?.departamento ?? (produccion ? 'operations' : departamento)} disabled={produccion || !!rol} onChange={(e) => setDepartamento(e.target.value)}>
             {DEPTOS_SIN_LOBBY.map((d) => <option key={d.slug} value={d.slug}>{d.rotulo}</option>)}
           </select>
         </Campo>
