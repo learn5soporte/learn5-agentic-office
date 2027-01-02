@@ -9,6 +9,7 @@ import { PanelActividad } from './app/PanelActividad';
 import { Lobby } from './routes/Lobby';
 import { Departamento } from './routes/Departamento';
 import { Trabajo } from './routes/Trabajo';
+import { Agentes } from './routes/Agentes';
 import '@fontsource-variable/plus-jakarta-sans';
 import './styles/tokens.css';
 import './styles/base.css';
@@ -42,6 +43,7 @@ function Oficina() {
               <Route path="/" element={<Lobby />} />
               <Route path="/departments/:slug" element={<Departamento />} />
               <Route path="/trabajo" element={<Trabajo />} />
+              <Route path="/agentes" element={<Agentes />} />
               <Route path="*" element={<Lobby />} />
             </Routes>
           </main>
