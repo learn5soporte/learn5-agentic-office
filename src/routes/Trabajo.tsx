@@ -444,7 +444,7 @@ function Nuevo({ hacer, cerrar, sugerido, persona }: { hacer: Hacer; cerrar: () 
         </select>
       </Campo>
       {produccion && <section className="pila-corta" aria-label="Flujo de producción instruccional">
-        <p className="ayuda">El ejecutor prepara las cinco etapas y un segundo agente revisa el paquete. No son cinco sesiones independientes. Sin publicación automática ni API de pago.</p>
+        <p className="ayuda">El ejecutor prepara las siete partes y un segundo agente revisa el paquete. No son siete sesiones independientes. Sin publicación automática ni API de pago.</p>
         <ol>{ENTREGABLES_PRODUCCION.split('\n').map((e) => <li key={e}>{e}</li>)}</ol>
       </section>}
       <Campo id="titulo" etiqueta="Título">
