@@ -8,7 +8,7 @@ import { ROTULO_MANDATO, SIN_MANDATO } from './mandato';
 import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
 import {
   VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
-  textoEncargo, turnoDe, versionActual,
+  textoEncargo, turnoDe, versionActual, notaVersion,
 } from './trabajos';
 
 /** La parte del conector que se usa. La sirve `claude.use('mcp')`. */
@@ -30,8 +30,11 @@ ${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable
 
 const pendiente = (t: Trabajo, orden: number) => `PENDIENTE ${codigo(t)}/${orden}`;
 /* Lo que la oficina añade en un hueco para quien tiene que responder. */
-const notaVersion = (n: number) => `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade una línea que diga «Versión revisada:» y su número.`;
-const notaCaducada = (texto: string, n: number) => `Revisión anterior, de la versión ${n}. Ya no vale para la actual:\n${texto}`;
+/* La que se escribía antes: puede seguir en la página. */
+const notaAntigua = (n: number) => `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade una línea que diga «Versión revisada:» y su número.`;
+const notaCaducada = (texto: string, n: number) => (n
+  ? `Revisión anterior, de la versión ${n}. Ya no vale para la actual:\n${texto}`
+  : `Revisión anterior, que no dice qué versión revisó. No vale hasta que lo diga:\n${texto}`);
 const notasBloqueo = (t: Trabajo, p: Paso) =>
   respondidos(t, p).map((b) => `Bloqueo anterior: ${b.motivo}\nRespuesta de la persona: ${b.respuesta}`);
 const notas = (t: Trabajo, p: Paso): string[] => [
@@ -45,8 +48,8 @@ function sinNotas(t: Trabajo, p: Paso, texto: string): string {
   if (p.accion !== 'revisar') return notasBloqueo(t, p).reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
   const versiones = Array.from({ length: Math.max(1, revisadoPor(t, p)!.versiones.length) }, (_, i) => i + 1);
   return [
-    ...versiones.map(notaVersion),
-    ...recibidas(t, p).flatMap((r) => versiones.map((n) => notaCaducada(r, n))),
+    ...versiones.map(notaVersion), ...versiones.map(notaAntigua),
+    ...recibidas(t, p).flatMap((r) => [0, ...versiones].map((n) => notaCaducada(r, n))),
     ...notasBloqueo(t, p),
   ].reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
 }
@@ -92,7 +95,6 @@ export function seccion(t: Trabajo, todos: Trabajo[]): string {
     ...t.pasos.flatMap((p, i) => [
       ...(p.accion === 'revisar' ? ['La revisión comprueba si el resultado anterior cumple el encargo. Di primero si lo apruebas; si no, enumera los cambios.'] : []),
       rotulo(t, p, i + 1),
-      // Lo que ya dejó hecho con la propuesta se conserva en su hueco.
       bloque(porDecidir(t, p) ?? contenido(t, p, i + 1)),
     ]),
     ...(evidencias(t).length ? [evidencia(t)] : []),
@@ -128,6 +130,32 @@ export interface Sincronizado {
   respuestas: Record<string, string>;
   /** Encargos que alguien propuso en Notion y la oficina no ha registrado. */
   propuestas: Propuesta[];
+  /** Códigos ENC escritos en la página que esta oficina nunca autorizó. */
+  ajenos: string[];
+  /** Encargos cuyo texto en Notion ya no es el que la persona autorizó. */
+  alterados: string[];
+}
+
+/* La página la puede editar cualquiera con acceso. La oficina no sabe quién
+   escribió qué, pero sí lo que ella autorizó: lo que no coincide, se dice. */
+const juntar = (texto: string) => texto.replace(/\s+/g, ' ').trim();
+export function sospechas(pagina: string, todos: Trabajo[]): Pick<Sincronizado, 'ajenos' | 'alterados'> {
+  const propios = publicables(todos);
+  const escritos = new Set([...pagina.matchAll(/(ENC-[0-9a-f]{8}) · Estado: /g)].map((m) => m[1]));
+  return {
+    ajenos: [...escritos].filter((c) => !propios.some((t) => codigo(t) === c)),
+    alterados: propios.filter((t) => {
+      const escrito = encargoEscrito(pagina, t);
+      return escrito && juntar(escrito.texto) !== juntar(encargo(t));
+    }).map(codigo),
+  };
+}
+/** El bloque «Encargo:» de un encargo, tal como está ahora en la página. */
+function encargoEscrito(pagina: string, t: Trabajo) {
+  const desde = pagina.indexOf(`${codigo(t)} · Estado: `);
+  if (desde < 0) return null;
+  const resto = pagina.slice(desde);
+  return bloqueDe(resto.slice(0, resto.indexOf(`Resultado ${codigo(t)}/1 · `)), 'Encargo:');
 }
 
 function propuestas(pagina: string, todos: Trabajo[], persona: string): Propuesta[] {
@@ -136,13 +164,7 @@ function propuestas(pagina: string, todos: Trabajo[], persona: string): Propuest
     const clave = clavePropuesta(id);
     const texto = bloqueDe(pagina, `Propuesta ${literal(id)}\\b`)?.texto;
     if (texto && !vistas.has(clave) && !todos.some((t) => t.clave === clave)) {
-      const resultados: string[] = [];
-      for (let paso = 1; paso <= 2; paso += 1) {
-        const hecho = bloqueDe(pagina, `(?:^|\\n)[ \\t]*Resultado ${literal(id)}/${paso}\\b`)?.texto.trim();
-        if (!hecho) break;
-        resultados.push(hecho);
-      }
-      vistas.set(clave, { ...leerPropuesta(id, texto, persona), resultados });
+      vistas.set(clave, leerPropuesta(id, texto, persona));
     }
   }
   return [...vistas.values()];
@@ -232,7 +254,15 @@ export class Bandeja {
         if (texto && texto !== p.salida?.texto.trim() && texto !== recibidas(t, p).at(-1)) respuestas[p.tarea] = texto;
       });
     }
-    return { cuando: new Date().toISOString(), respuestas, propuestas: propuestas(pagina, todos, this.persona) };
+    return { cuando: new Date().toISOString(), respuestas, propuestas: propuestas(pagina, todos, this.persona), ...sospechas(pagina, todos) };
+  }
+
+  /** Vuelve a escribir el encargo que la persona autorizó, si alguien lo cambió. */
+  async restaurar(t: Trabajo) {
+    const escrito = encargoEscrito(await this.leer(), t);
+    if (escrito) {
+      await this.escribir({ command: 'update_content', content_updates: [{ old_str: escrito.entero, new_str: `Encargo:\n${bloque(encargo(t))}` }] });
+    }
   }
 
   private async leer(): Promise<string> {

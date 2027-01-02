@@ -33,8 +33,11 @@ it('lleva un encargo de ChatGPT a Claude desde la pantalla, y sobrevive a una re
   fireEvent.click(await boton('Sí, pasar a revisión'));
 
   fireEvent.click(await boton('Empezar: Claude revisa'));
-  expect((await screen.findByLabelText('Encargo')).textContent).toContain('Guion v1');
+  expect((await screen.findByLabelText('Encargo')).textContent).toContain('Versión para revisar: 1.');
   await escribir(/Pega aquí/, 'Falta el cierre');
+  fireEvent.click(await boton('Necesita cambios'));
+  expect(await screen.findByText(/no dice qué versión revisó/)).toBeInTheDocument();
+  await escribir(/Pega aquí/, 'CAMBIOS\nVersión revisada: 1\nFalta el cierre');
   fireEvent.click(await boton('Necesita cambios'));
 
   // La corrección es un trabajo nuevo, y el anterior deja de pedir atención.
