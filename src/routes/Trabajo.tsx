@@ -9,7 +9,7 @@ import { porRol, encargoDeRol, entregablesDeRol } from '../domain/roles';
 import { ESPECIALIDADES_PRODUCCION, encargoProduccion, entregablesProduccion, ENTREGABLES_PRODUCCION } from '../manual/produccion';
 import { useBandeja, type EstadoBandeja } from '../data/bandeja';
 import { idDePagina } from '../manual/bandeja';
-import { DIAS_MAXIMOS, ENCARGOS_MAXIMOS, freno, paraAgrupar, porMandato, propuestaDelicada, usados, vigente } from '../manual/mandato';
+import { DIAS_MAXIMOS, ENCARGOS_MAXIMOS, PENDIENTE_DE_REVISION, freno, paraAgrupar, porMandato, propuestaDelicada, usados, vigente } from '../manual/mandato';
 import { canales, type Propuesta } from '../manual/propuestas';
 import type { Estado, NuevoTrabajo, Oficina, Paso, Trabajo as TrabajoManual } from '../manual/oficina';
 import { mensaje, useOficina, type Hacer } from '../data/oficina';
@@ -176,7 +176,7 @@ function Tablero({ estado, hacer, oficina }: { estado: Estado; hacer: Hacer; ofi
       {esperan.length > 0 && (
         <section className="tarjeta pila-corta" aria-label="Esperan su turno">
           <h2>Esperan su turno</h2>
-          <p className="ayuda">Ya están autorizados en su <Link to="/mandatos">mandato</Link>. Empiezan solos cuando aceptes lo que necesitan.</p>
+          <p className="ayuda">Ya están autorizados en su <Link to="/mandatos">mandato</Link>. Pasan a la bandeja cuando aceptes lo que necesitan.</p>
           <ul className="historial">{esperan.map((t) => <li key={t.id} id={codigo(t)}><b>{t.nombre}</b>. {situacion(t)}.</li>)}</ul>
         </section>
       )}
@@ -264,8 +264,8 @@ function PanelMandato({ estado, hacer }: { estado: Estado; hacer: Hacer }) {
   if (!abierto) {
     return (
       <section className="tarjeta franja" aria-label="Mandato interno">
-        <p className="ayuda"><b>Mandato interno apagado.</b> Cada resultado espera tu permiso para pasar a revisión.</p>
-        <button className="boton" type="button" onClick={() => setAbierto(true)}>Configurar límites</button>
+        <p className="ayuda"><b>Mandato interno apagado.</b> Cada resultado espera tu permiso para pasar a revisión.{PENDIENTE_DE_REVISION && ' No se puede activar hasta que ChatGPT compruebe por separado las correcciones de seguridad.'}</p>
+        {!PENDIENTE_DE_REVISION && <button className="boton" type="button" onClick={() => setAbierto(true)}>Configurar límites</button>}
       </section>
     );
   }

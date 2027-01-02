@@ -119,7 +119,9 @@ de las que participan, separados por comas.
 
 `src/manual/mandato.ts` permite que la persona autorice de antemano un solo paso:
 pasar a revisión el resultado de encargos que ella ya autorizó. Nace apagado: solo
-existe si lo activa en la oficina, y puede retirarlo cuando quiera.
+existe si lo activa en la oficina, y puede retirarlo cuando quiera. Ahora la
+pantalla no deja activarlo (`PENDIENTE_DE_REVISION`): falta que ChatGPT compruebe
+por separado las correcciones.
 
 | Límite | Cómo se impone |
 |---|---|
