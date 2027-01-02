@@ -7,6 +7,7 @@ import { TableroTareas } from '../components/TableroTareas';
 import { TarjetaAgente, tareaDeAgente } from '../components/TarjetaAgente';
 import { ColaAprobaciones } from '../components/ColaAprobaciones';
 import { VistaSala } from '../office/VistaSala';
+import { EquiposDepartamento } from '../components/EquiposOficina';
 import { SolicitudTrabajo } from '../components/SolicitudTrabajo';
 
 export function Departamento() {
@@ -41,6 +42,8 @@ export function Departamento() {
           <b>{datos.conexion.conectado ? 'En uso' : 'Sin crear'}</b>
         </div>
       </header>
+
+      <EquiposDepartamento slug={dep.slug} datos={datos} />
 
       <div className="pestanas" role="tablist" aria-label="Vistas del departamento">
         {dep.vistas.map((v, i) => (
