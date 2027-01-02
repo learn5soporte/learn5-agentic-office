@@ -230,13 +230,14 @@ async function alDia(oficina: Oficina, bandeja: Bandeja) {
 }
 
 it('lo que responde un agente cambia el estado antes de aceptarlo, y dos respuestas seguidas no se pierden', async () => {
+  const REVISION = 'CAMBIOS\nVersión revisada: 1\nNo vale como total.';
   const { oficina } = await oficinaNueva();
   const { estado, bandeja } = notion();
   await oficina.proponer(encargo({ departamento: 'growth', redacta: 'Claude', revisa: 'ChatGPT' }), true);
   let { trabajos: [t] } = await alDia(oficina, bandeja);
   const id = codigo(t);
   // Los dos agentes contestan sin que la persona haya abierto la oficina.
-  estado.texto = estado.texto.replace(`PENDIENTE ${id}/1`, 'Hay 8.').replace(`PENDIENTE ${id}/2`, 'No lo apruebo como total.');
+  estado.texto = estado.texto.replace(`PENDIENTE ${id}/1`, 'Hay 8.').replace(`PENDIENTE ${id}/2`, REVISION);
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   expect(estado.texto).toContain(`${id} · Estado: Respuesta por aceptar · Responsable: la persona · Departamento: Growth Hub · Siguiente: leer la respuesta`);
   const d = crearInstantanea(await oficina.leer(), 'aquí');
@@ -248,7 +249,7 @@ it('lo que responde un agente cambia el estado antes de aceptarlo, y dos respues
   await oficina.entregar(t.pasos[0].tarea, 'completada', 'Hay 8.', null);
   ({ trabajos: [t] } = await alDia(oficina, bandeja));
   expect(situacion(t)).toBe('Revisión por aceptar');
-  expect(porDecidir(t, t.pasos[1])).toBe('No lo apruebo como total.');
+  expect(porDecidir(t, t.pasos[1])).toBe(REVISION);
 
   // Claude amplía después lo que ya estaba aceptado: no se pisa, se pregunta.
   estado.texto = estado.texto.replace('Hay 8.', 'Hay 16.');
@@ -262,9 +263,9 @@ it('lo que responde un agente cambia el estado antes de aceptarlo, y dos respues
   expect(situacion(t)).toBe('En curso');
   expect(porDecidir(t, t.pasos[1])).toBeNull();
   expect(estado.texto).toContain(`PENDIENTE ${id}/2\n\nVersión para revisar: 2.`);
-  expect(estado.texto).toContain('Revisión anterior, de la versión 1. Ya no vale para la actual:\nNo lo apruebo como total.');
+  expect(estado.texto).toContain('Revisión anterior, de la versión 1. Ya no vale para la actual:\nCAMBIOS');
   await oficina.empezar(t.pasos[1].tarea);
-  await expect(oficina.entregar(t.pasos[1].tarea, 'completada', 'No lo apruebo como total.', null)).rejects.toThrow('es de la versión 1');
+  await expect(oficina.entregar(t.pasos[1].tarea, 'completada', REVISION, null)).rejects.toThrow('es de la versión 1');
   expect(t.historial.filter((s) => s.accion === 'recibir').map((s) => s.detalle.texto)).toContain('Hay 8.');
 
   // Y si prefiere la suya, Notion vuelve a decir lo aceptado.
@@ -391,7 +392,7 @@ it('con varios canales no se cierra hasta tener el enlace de cada publicación',
   const e = entregablesDe({ ...t, imagenes: piezas }).at(-1)!;
   const url = (n: number) => `https://www.instagram.com/p/${n}/`;
   expect(faltaEvidencia(e, [1, 2].map(url).join('\n'))).toBe('Son 3 publicaciones y hay 2 enlaces.');
-  expect(faltaEvidencia(e, [1, 2, 2].map(url).join('\n'))).toBe('Hay un enlace repetido.');
+  expect(faltaEvidencia(e, [1, 2, 2].map(url).join('\n'))).toContain('enlace repetido');
   expect(faltaEvidencia(e, [1, 2, 3].map(url).join('\n'))).toBeNull();
 
   await oficina.anotarEvidencia(t.id, 'canal:instagram', url(1));
@@ -400,6 +401,90 @@ it('con varios canales no se cierra hasta tener el enlace de cada publicación',
   // Si después se añaden las otras piezas, un solo enlace deja de bastar.
   expect(situacion({ ...t, imagenes: piezas })).not.toBe('Publicado');
 }, 30_000);
+
+it('una revisión sin versión, de otra o con dos no vale, tampoco pegada a mano', async () => {
+  const { oficina, trabajos } = await oficinaNueva();
+  const { estado, bandeja } = notion();
+  await oficina.proponer(encargo({ departamento: 'growth', redacta: 'Claude', revisa: 'ChatGPT' }), true);
+  let { trabajos: [t] } = await alDia(oficina, bandeja);
+  const id = codigo(t);
+  await oficina.empezar(t.pasos[0].tarea);
+  await oficina.entregar(t.pasos[0].tarea, 'completada', 'Hay 8.', null);
+  await alDia(oficina, bandeja);
+  estado.texto = estado.texto.replace(`PENDIENTE ${id}/2`, 'APROBADO');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  // Se conserva, se dice por qué no cuenta y el hueco vuelve a pedirla.
+  expect([porDecidir(t, t.pasos[1]), situacion(t)]).toEqual([null, 'En curso']);
+  expect(estado.texto).toContain(`PENDIENTE ${id}/2\n\nVersión para revisar: 1.`);
+  expect(estado.texto).toContain('no dice qué versión revisó. No vale hasta que lo diga:\nAPROBADO');
+  const { escrituras } = estado;
+  await alDia(oficina, bandeja);
+  expect(estado.escrituras).toBe(escrituras);
+
+  const revisa = t.pasos[1].tarea;
+  await oficina.empezar(revisa);
+  for (const [texto, dice] of [
+    ['APROBADO', 'no dice qué versión'], ['APROBADO\nVersión revisada: 2', 'es de la versión 2'],
+    ['APROBADO\nVersión revisada: 1\nVersión revisada: 2', 'no dice qué versión'],
+  ]) {
+    await expect(oficina.entregar(revisa, 'completada', texto, null)).rejects.toThrow(dice);
+    await expect(oficina.entregar(revisa, 'revision', texto, 'Cambios.')).rejects.toThrow(dice);
+  }
+  expect((await trabajos())[0].estado).toBe('activo');
+  // Un bloqueo no es una revisión: llega aunque no diga versión.
+  estado.texto = estado.texto.replace(new RegExp(`PENDIENTE ${id}/2[^\`]*`), 'BLOQUEADO: falta la hoja.\n');
+  ({ trabajos: [t] } = await alDia(oficina, bandeja));
+  expect(situacion(t)).toBe('Bloqueado');
+  await oficina.entregar(revisa, 'completada', 'APROBADO\nVersión revisada: 1', null);
+  expect((await trabajos())[0].estado).toBe('completado');
+}, 30_000);
+
+it('una revisión guardada antes de exigir la versión sigue valiendo', async () => {
+  const { oficina } = await oficinaNueva();
+  await oficina.proponer(encargo({ departamento: 'growth' }), true);
+  let [t] = (await oficina.leer())!.trabajos;
+  await oficina.recibir({ [t.pasos[0].tarea]: 'Hay 8.' });
+  await oficina.recibir({ [t.pasos[1].tarea]: 'Está bien.' });
+  const copia = JSON.parse(await oficina.exportar());
+  for (const e of copia.tablas['core.eventos']) if (e.detalle?.declarada === false) { delete e.detalle.sobre; delete e.detalle.declarada; }
+  await oficina.importar(JSON.stringify(copia));
+  for (const [i, texto] of ['Hay 8.', 'Está bien.'].entries()) {
+    await oficina.empezar(t.pasos[i].tarea);
+    await oficina.entregar(t.pasos[i].tarea, 'completada', texto, null);
+  }
+  [t] = (await oficina.leer())!.trabajos;
+  expect(t.estado).toBe('completado');
+}, 30_000);
+
+it('registrar rechaza por sí mismo lo que no vale, aunque la pantalla lo dejara pasar', async () => {
+  const { oficina, trabajos } = await oficinaNueva();
+  for (const [malo, dice] of [
+    [{ departamento: 'otro' }, 'no es un departamento'], [{ redacta: 'Cloude' }, 'responsable'], [{ revisa: 'Persona' }, 'revisor'],
+    [{ revisa: 'ChatGPT' }, 'su propio trabajo'], [{ titulo: ' ' }, 'título'], [{ instrucciones: '' }, 'encargo'],
+  ] as [Partial<NuevoTrabajo>, string][]) {
+    await expect(oficina.proponer(encargo(malo), true)).rejects.toThrow(dice);
+    // Una propuesta que dice no tener problemas tampoco pasa.
+    await expect(oficina.registrar({ codigo: 'X-1', trabajo: encargo({ entregables: 'uno', ...malo }), problemas: [] }, 'autorizar')).rejects.toThrow(dice);
+  }
+  await expect(oficina.registrar({ codigo: 'X-1', trabajo: encargo(), problemas: [] }, 'autorizar')).rejects.toThrow('entregables');
+  await expect(oficina.registrar({ codigo: 'X-1', trabajo: encargo({ entregables: 'uno' }), problemas: ['falta algo'] }, 'autorizar')).rejects.toThrow('falta algo');
+  expect(await trabajos()).toEqual([]);
+}, 30_000);
+
+it('reconoce la misma publicación aunque el enlace esté escrito de otra forma', () => {
+  const pedir = (canal: string, piezas: number, ...enlaces: string[]) => faltaEvidencia({ clave: 'c', texto: '', canal, piezas }, enlaces.join('\n'));
+  const ig = 'https://www.instagram.com/p/AbC_1/';
+  for (const igual of ['https://instagram.com/p/AbC_1', `${ig}?igsh=xyz`, 'https://m.instagram.com/learn5/p/AbC_1/?utm_source=x&img_index=2', 'https://www.instagram.com/reel/AbC_1/']) {
+    expect(pedir('Instagram', 3, ig, igual, 'https://www.instagram.com/p/otro/')).toContain('misma publicación');
+  }
+  expect(pedir('Instagram', 3, ig, 'https://www.instagram.com/p/abc_1/', 'https://www.instagram.com/p/otro/')).toBeNull();
+  expect(pedir('Instagram', 1, 'https://www.instagram.com/learn5/')).toContain('no es de una publicación');
+  expect(pedir('LinkedIn', 2, 'https://www.linkedin.com/posts/learn5_hola-activity-7012345678901234567-aB1c?rcm=1',
+    'https://www.linkedin.com/feed/update/urn:li:activity:7012345678901234567/')).toContain('misma publicación');
+  expect(pedir('YouTube', 2, 'https://youtu.be/abc123?si=9', 'https://www.youtube.com/watch?v=abc123&t=4')).toContain('misma publicación');
+  expect(pedir('Blog', 2, 'https://a.com/n/1/?utm_campaign=x', 'https://www.a.com/n/1')).toContain('misma publicación');
+  expect(pedir('Blog', 2, 'https://a.com/n?id=1', 'https://a.com/n?id=2')).toBeNull();
+});
 
 it('solo acepta como evidencia enlaces completos', () => {
   expect(leerEnlaces(' https://a.com/1\nhttps://b.com/2 ')).toEqual(['https://a.com/1', 'https://b.com/2']);

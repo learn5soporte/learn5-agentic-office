@@ -5,10 +5,10 @@ import type { Almacenamiento, Imagen, Imagenes } from './almacenamiento';
 import { AGENTES } from './agentes';
 import { Base } from './base';
 import { borrar, subir } from './imagenes';
-import type { Propuesta } from './propuestas';
+import { problemasTrabajo, type Propuesta } from './propuestas';
 import {
-  conVersiones, entregablesDe, faltaEvidencia, porDecidir, recibidas, revisadoPor, textoEncargo, versionActual, versionDeclarada,
-  versionRevisada,
+  conVersiones, entregablesDe, esBloqueo, faltaEvidencia, faltaVersion, porDecidir, recibidas, revisadoPor, textoEncargo,
+  versionActual, versionDeclarada,
 } from './trabajos';
 
 const ACCIONES = ['redactar', 'revisar'];
@@ -174,6 +174,17 @@ export class Oficina {
   }
 
   proponer(t: NuevoTrabajo, autorizar: boolean) {
+    return this.cambiar(async () => {
+      this.comprobar(problemasTrabajo(t, (await this.estado())?.persona));
+      return this.crearTrabajo(t, autorizar);
+    });
+  }
+
+  private comprobar(problemas: string[]) {
+    if (problemas.length) throw new Error(`No se puede registrar: ${problemas.join('; ')}.`);
+  }
+
+  private async crearTrabajo(t: NuevoTrabajo, autorizar: boolean): Promise<string> {
     // La base exige una reserva por paso, pero en modo manual nunca se usa.
     const comun = { departamento: t.departamento, modelo: 'suscripción propia', costo_max_usd: 0.01 };
     const pasos: unknown[] = [{
@@ -190,25 +201,31 @@ export class Oficina {
         },
       });
     }
-    return this.cambiar(async () => {
-      // Una persona también puede ser responsable: se le da permiso la primera vez.
-      if (!AGENTES.some((a) => a.nombre === t.redacta)
-        && !(await this.pedir('select 1 from core.orq_permisos where agente = $1 and accion = $2', [t.redacta, 'redactar'])).length) {
-        await this.pedir('select core.orq_permitir($1, $2, true)', [t.redacta, 'redactar']);
-      }
-      const [{ id }] = await this.pedir<{ id: string }>(
-        'select core.orq_proponer($1, $2, $3, $4, $5) as id',
-        [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
-      if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
-      return id;
-    });
+    // Una persona también puede ser responsable: se le da permiso la primera vez.
+    if (!AGENTES.some((a) => a.nombre === t.redacta)
+      && !(await this.pedir('select 1 from core.orq_permisos where agente = $1 and accion = $2', [t.redacta, 'redactar'])).length) {
+      await this.pedir('select core.orq_permitir($1, $2, true)', [t.redacta, 'redactar']);
+    }
+    const [{ id }] = await this.pedir<{ id: string }>(
+      'select core.orq_proponer($1, $2, $3, $4, $5) as id',
+      [t.clave, t.titulo, pasos.length, pasos.length * comun.costo_max_usd, JSON.stringify(pasos)]);
+    if (autorizar) await this.pedir('select core.orq_autorizar($1)', [id]);
+    return id;
   }
 
   /** Registra lo que un agente propuso en Notion. Descartarlo también queda
       registrado, para que no se vuelva a proponer. */
-  async registrar(p: Propuesta, decision: 'autorizar' | 'descartar') {
-    const id = await this.proponer(p.trabajo, decision === 'autorizar');
-    if (decision === 'descartar') await this.cancelar(id);
+  registrar(p: Propuesta, decision: 'autorizar' | 'descartar') {
+    return this.cambiar(async () => {
+      if (decision === 'autorizar') {
+        // No basta con que la pantalla lo impida, ni con lo que diga la propuesta.
+        const falta = problemasTrabajo(p.trabajo, (await this.estado())?.persona);
+        this.comprobar([...new Set([...p.problemas, ...falta, ...(p.trabajo.entregables?.trim() ? [] : ['faltan los entregables'])])]);
+      }
+      const id = await this.crearTrabajo(p.trabajo, decision === 'autorizar');
+      if (decision === 'descartar') await this.pedir('select core.orq_cancelar($1, $2)', [id, 'Cancelado desde la oficina.']);
+      return id;
+    });
   }
 
   autorizar(trabajo: string) {
@@ -230,11 +247,9 @@ export class Oficina {
       const paso = t?.pasos.find((p) => p.tarea === tarea);
       const revisado = t && paso && revisadoPor(t, paso);
       const sobre = revisado?.version;
-      const recibida = t?.historial.filter((s) => s.accion === 'recibir' && s.detalle.tarea === tarea && s.detalle.texto === texto).at(-1);
-      const otra = revisado && recibida && versionRevisada(t, revisado, recibida);
-      if (revisado && otra && otra !== sobre) {
-        throw new Error(`Esa revisión es de la versión ${otra}, y ahora vale la ${sobre}. Hay que volver a revisar.`);
-      }
+      // Un cierre sin resultado no es una revisión: no dice nada de ninguna versión.
+      const falta = estado !== 'fallida' && t && paso && faltaVersion(t, paso, texto);
+      if (falta) throw new Error(falta);
       if (paso?.reabierta) {
         if (estado === 'fallida') throw new Error('Ya hay un resultado: acepta la revisión nueva o pide cambios.');
         await this.anotar(t!.id, estado === 'completada' ? 'aceptar_revision' : 'rechazar_revision', { tarea, texto, sobre });
@@ -258,7 +273,7 @@ export class Oficina {
   }
 
   /** Anota lo que llegó de Notion. Solo lo que es distinto de lo último. Una
-      revisión queda ligada a la versión que dice, o a la que había al leerla. */
+      revisión queda ligada a la versión que dice haber revisado; si no lo dice, a ninguna. */
   recibir(respuestas: Record<string, string>) {
     return this.cambiar(async () => {
       const ids = (await this.estado())!.trabajos.flatMap((t) => t.pasos.map((_, i) => [t.id, i] as const));
@@ -270,7 +285,7 @@ export class Oficina {
         const revisado = revisadoPor(t, p);
         const declarada = revisado && versionDeclarada(texto);
         await this.anotar(id, 'recibir', { tarea: p.tarea, agente: p.agente, texto,
-          ...(revisado && { sobre: declarada ?? versionActual(t, revisado) ?? 1, declarada: !!declarada }) });
+          ...(revisado && { sobre: declarada ?? (esBloqueo(texto) ? versionActual(t, revisado) ?? 1 : 0), declarada: !!declarada }) });
       }
     });
   }

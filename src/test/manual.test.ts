@@ -48,7 +48,7 @@ describe('modo manual en el navegador', () => {
     await o.entregar(redactar.tarea, 'completada', 'Guion v1', null);
     expect(await o.empezar(revisar.tarea)).toBeNull();
     expect((await trabajos(o))[0].pasos[1].previa).toEqual({ texto: 'Guion v1' });
-    await o.entregar(revisar.tarea, 'completada', 'Aprobado', null);
+    await o.entregar(revisar.tarea, 'completada', 'APROBADO\nVersión revisada: 1', null);
 
     const [t] = await trabajos(o);
     expect(t.estado).toBe('completado');

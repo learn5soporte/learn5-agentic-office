@@ -7,7 +7,7 @@ import type { Paso, Trabajo } from './oficina';
 import { leerPropuesta, clavePropuesta, origen, type Propuesta } from './propuestas';
 import {
   VERBO, codigo, decidePersona, evidencias, porDecidir, recibidas, respondidos, revisadoPor, revisionesCaducadas, siguiente, situacion,
-  textoEncargo, turnoDe, versionActual,
+  textoEncargo, turnoDe, versionActual, notaVersion,
 } from './trabajos';
 
 /** La parte del conector que se usa. La sirve `claude.use('mcp')`. */
@@ -29,8 +29,11 @@ ${GUIA} la oficina escribe aquí cada encargo autorizado. Si eres el responsable
 
 const pendiente = (t: Trabajo, orden: number) => `PENDIENTE ${codigo(t)}/${orden}`;
 /* Lo que la oficina añade en un hueco para quien tiene que responder. */
-const notaVersion = (n: number) => `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade una línea que diga «Versión revisada:» y su número.`;
-const notaCaducada = (texto: string, n: number) => `Revisión anterior, de la versión ${n}. Ya no vale para la actual:\n${texto}`;
+/* La que se escribía antes: puede seguir en la página. */
+const notaAntigua = (n: number) => `Versión para revisar: ${n}. Empieza tu respuesta con APROBADO o CAMBIOS y añade una línea que diga «Versión revisada:» y su número.`;
+const notaCaducada = (texto: string, n: number) => (n
+  ? `Revisión anterior, de la versión ${n}. Ya no vale para la actual:\n${texto}`
+  : `Revisión anterior, que no dice qué versión revisó. No vale hasta que lo diga:\n${texto}`);
 const notasBloqueo = (t: Trabajo, p: Paso) =>
   respondidos(t, p).map((b) => `Bloqueo anterior: ${b.motivo}\nRespuesta de la persona: ${b.respuesta}`);
 const notas = (t: Trabajo, p: Paso): string[] => [
@@ -44,8 +47,8 @@ function sinNotas(t: Trabajo, p: Paso, texto: string): string {
   if (p.accion !== 'revisar') return notasBloqueo(t, p).reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
   const versiones = Array.from({ length: Math.max(1, revisadoPor(t, p)!.versiones.length) }, (_, i) => i + 1);
   return [
-    ...versiones.map(notaVersion),
-    ...recibidas(t, p).flatMap((r) => versiones.map((n) => notaCaducada(r, n))),
+    ...versiones.map(notaVersion), ...versiones.map(notaAntigua),
+    ...recibidas(t, p).flatMap((r) => [0, ...versiones].map((n) => notaCaducada(r, n))),
     ...notasBloqueo(t, p),
   ].reduce((resto, n) => resto.replace(`\n\n${n}`, ''), texto).trim();
 }

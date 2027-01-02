@@ -13,7 +13,7 @@ import { abrirOficina } from '../manual/sesion';
 import {
   VERBO, codigo, constancia, conVersionNueva, correcciones, decidePersona, entregablesDe, esBloqueo, esperaEntrega, faltaEvidencia,
   leerEnlaces, porAprobar, porDecidir, recibidas, respuestaPorAceptar, revisadoPor, revisionesCaducadas, sePublica, situacion, suceso, textoEncargo,
-  turnoDe, type Entregable,
+  turnoDe, notaVersion, versionActual, type Entregable,
 } from '../manual/trabajos';
 import { descargar } from '../manual/descargar';
 import { direccion, elegirArchivos, traer } from '../manual/imagenes';
@@ -388,7 +388,9 @@ function Cuerpo({ trabajo: t, hacer, intento }: { trabajo: TrabajoManual; hacer:
       {turno && esBloqueo(llegada) && <Bloqueo key={llegada} trabajo={t} paso={turno} motivo={llegada} hacer={hacer} />}
 
       {turno && !llegada && caducadas.length > 0 && (
-        <p className="aviso amarillo">La revisión que había es de la versión {caducadas.at(-1)!.sobre} y ahora vale la {revisadoPor(t, turno)!.version}.
+        <p className="aviso amarillo">{caducadas.at(-1)!.sobre
+          ? `La revisión que había es de la versión ${caducadas.at(-1)!.sobre} y ahora vale la ${versionActual(t, revisadoPor(t, turno)!)}.`
+          : 'La revisión que llegó no dice qué versión revisó, así que no cuenta.'}
           Queda en el historial, pero {turno.agente} tiene que volver a revisar.</p>
       )}
 
@@ -630,7 +632,7 @@ function Turno({ trabajo, paso, hacer }: { trabajo: TrabajoManual; paso: Paso; h
   const enNotion = !!bandeja.ultima;
   const encargo = enNotion
     ? `Atiende el encargo ${codigo(trabajo)} de la bandeja de la oficina, en https://www.notion.so/${bandeja.pagina}. Escribe el resultado allí, en su hueco PENDIENTE. No envíes ni publiques nada.`
-    : encargoParaPegar(paso);
+    : [encargoParaPegar(paso), ...(paso.accion === 'revisar' ? [notaVersion(versionActual(trabajo, revisadoPor(trabajo, paso)!) ?? 1)] : [])].join('\n\n');
   const traida = porDecidir(trabajo, paso);
   const vacia = !respuesta.trim();
   // Lo que se esté escribiendo aquí no se pisa; una respuesta anterior de Notion, sí.
