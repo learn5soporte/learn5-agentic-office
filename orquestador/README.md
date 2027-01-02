@@ -92,6 +92,29 @@ confirmar que se publicó.
 - Una corrección es un trabajo nuevo que pide una persona, nunca una respuesta
   automática entre agentes.
 
+### Mandatos de trabajo
+
+Son la entrada central (`src/manual/necesidades.ts`, pantalla `/mandatos`). No
+tienen que ver con el mandato interno de más abajo, que es un permiso.
+
+1. La persona describe una necesidad. Queda registrada con un código `MT-…`.
+2. La oficina sugiere especialidades, responsables, revisores, dependencias y
+   entregables. Son reglas fijas sobre las palabras del texto
+   (`src/domain/especialidades.ts`), no un modelo: pueden fallar, y por eso se corrigen antes de autorizar.
+3. Autorizar crea un encargo `ENC-…` por parte. Solo van a la bandeja los que no
+   esperan a nadie; los demás se liberan cuando la persona acepta lo que necesitan,
+   y reciben ese resultado como apoyo.
+4. Se cierra cuando cada parte tiene evidencia o una razón para no hacerse, y la
+   persona escribe qué se consiguió. Sin ninguna evidencia no se puede cerrar.
+
+Cada especialidad tiene su ficha (`src/data/fichas.ts`). Tener ficha no es tener
+una sesión conectada: no hay ninguna (`EJECUTORES`). Un encargo está «Encargado»
+hasta que quien lo hace escribe `EN CURSO` en su hueco de la bandeja, y la ficha
+solo dice `trabajando` si ese aviso tiene menos de tres horas.
+
+Una propuesta de Notion puede llevar la línea `Especialidades:` con los nombres
+de las que participan, separados por comas.
+
 ### Mandato interno
 
 `src/manual/mandato.ts` permite que la persona autorice de antemano un solo paso:

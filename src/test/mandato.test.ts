@@ -81,7 +81,7 @@ it('solo pasa a revisión lo que la persona autorizó; aceptar el resultado y la
   estado.texto = rellenar(estado.texto, id, 1, 'Borrador listo.');
   ({ e } = await vuelta(oficina, bandeja));
   [t] = e.trabajos;
-  expect([t.pasos[0].salida?.texto, t.pasos[1].salida, situacion(t)]).toEqual(['Borrador listo.', null, 'En curso']);
+  expect([t.pasos[0].salida?.texto, t.pasos[1].salida, situacion(t)]).toEqual(['Borrador listo.', null, 'Encargado']);
   expect(estado.texto).toMatch(new RegExp(`${id} · Estado: En curso · Responsable: Claude`));
 
   estado.texto = rellenar(estado.texto, id, 2, APROBADA);
