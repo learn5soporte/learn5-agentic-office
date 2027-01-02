@@ -12,7 +12,7 @@ const ESTADO: Record<Mandato['estado'], string> = {
 export function MandatosLobby({ datos }: { datos: Instantanea }) {
   const abiertos = datos.mandatos.filter((m) => !['cerrado', 'cancelado'].includes(m.estado));
   return (
-    <section className="mandatos" aria-labelledby="titulo-mandatos">
+    <section className="entrada-mandatos" aria-labelledby="titulo-mandatos">
       <div>
         <h2 id="titulo-mandatos">¿Qué necesita la empresa?</h2>
         <p>Descríbelo y la oficina propone qué departamentos participan, quién hace cada parte y quién la revisa. Nada empieza sin tu autorización.</p>

@@ -72,17 +72,17 @@
 .vecino:hover { background: var(--pearl); }
 
 /* ---------- mandatos en el lobby ---------- */
-.mandatos { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--midnight); color: #fff; }
-.mandatos > div { flex: 1 1 320px; }
-.mandatos h2 { font-size: 17px; }
-.mandatos p { margin: 3px 0 0; font-size: 13.5px; color: #D5E5EF; }
-.mandatos .abrir { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 12px; background: var(--turquoise); color: var(--midnight); font-weight: 700; text-decoration: none; }
-.mandatos .abrir:hover { background: #4FD6E5; }
-.mandatos .abrir:focus-visible, .mandatos ul a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-.mandatos ul { flex: 1 1 100%; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; }
-.mandatos ul a { display: block; padding: 10px 13px; border-radius: 10px; background: #0E2F52; color: #fff; text-decoration: none; font-size: 13.5px; font-weight: 600; }
-.mandatos ul a:hover { background: #173E67; }
-.mandatos ul small { display: block; font-weight: 400; font-size: 12px; color: #C6DAE7; }
+.entrada-mandatos { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--midnight); color: #fff; }
+.entrada-mandatos > div { flex: 1 1 320px; }
+.entrada-mandatos h2 { font-size: 17px; }
+.entrada-mandatos p { margin: 3px 0 0; font-size: 13.5px; color: #D5E5EF; }
+.entrada-mandatos .abrir { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 12px; background: var(--turquoise); color: var(--midnight); font-weight: 700; text-decoration: none; }
+.entrada-mandatos .abrir:hover { background: #4FD6E5; }
+.entrada-mandatos .abrir:focus-visible, .entrada-mandatos ul a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.entrada-mandatos ul { flex: 1 1 100%; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; }
+.entrada-mandatos ul a { display: block; padding: 10px 13px; border-radius: 10px; background: #0E2F52; color: #fff; text-decoration: none; font-size: 13.5px; font-weight: 600; }
+.entrada-mandatos ul a:hover { background: #173E67; }
+.entrada-mandatos ul small { display: block; font-weight: 400; font-size: 12px; color: #C6DAE7; }
 
 @media (max-width: 1320px) { .ficha-cols { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 760px) {
